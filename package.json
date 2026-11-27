@@ -1,0 +1,29 @@
+{
+  "name": "mobilitydeck",
+  "private": true,
+  "type": "module",
+  "description": "The deck.gl viewer of the MobilityDB ecosystem: moving objects drawn over MapLibre, their temporal values read and computed by MEOS.js in the browser.",
+  "license": "PostgreSQL",
+  "scripts": {
+    "data": "node tools/prepare_trips.mjs",
+    "test": "node tools/check_trips.mjs",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@deck.gl/core": "^9.3.3",
+    "@deck.gl/geo-layers": "^9.3.3",
+    "@deck.gl/layers": "^9.3.3",
+    "@deck.gl/mapbox": "^9.3.3",
+    "maplibre-gl": "^5.0.0",
+    "meos.js": "https://github.com/MobilityDB/MEOS.js/releases/download/v2.0.0-beta.1/meos.js-2.0.0-beta.1.tgz"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.2",
+    "vite": "^7.0.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

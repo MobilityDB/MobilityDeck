@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>MobilityDeck — trips from a file</title>
+		<style>
+			html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+			#map { position: absolute; inset: 0; }
+			#hud {
+				position: absolute; top: 12px; left: 12px; z-index: 1;
+				background: rgba(255, 255, 255, 0.9); padding: 10px 12px;
+				border-radius: 8px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+				font-size: 13px; line-height: 1.5; width: 300px;
+			}
+			#hud h1 { font-size: 14px; margin: 0 0 4px; }
+			#status { color: #555; }
+			#clock { font-variant-numeric: tabular-nums; }
+			#scrub { width: 100%; }
+		</style>
+	</head>
+	<body>
+		<div id="map"></div>
+		<div id="hud">
+			<h1>Trips from a file</h1>
+			<div id="status">starting…</div>
+			<div id="clock">—</div>
+			<input id="scrub" type="range" min="0" max="1000" value="0" />
+			<button id="play">pause</button>
+			speed <input id="speed" type="range" min="1" max="600" value="60" />
+		</div>
+		<script type="module" src="./main.ts"></script>
+	</body>
+</html>
