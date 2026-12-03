@@ -1,0 +1,33 @@
+name: Check
+
+# The page's data path and its build, on every pull request and every push to main:
+# the trips are prepared from the BerlinMOD trips of MobilityDB through MEOS.js, the
+# check reads them as the page does, and the page type-checks and builds.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    name: Prepare the trips, check them and build the page
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # Node 24 runs the TypeScript checks directly and expands the test globs.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Prepare the trips
+        run: npm run data
+
+      - name: Check the trips as the page reads them
+        run: npm test
+
+      - name: Type-check and build the page
+        run: npm run build
