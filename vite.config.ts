@@ -3,12 +3,27 @@ import { fileURLToPath } from 'node:url';
 
 const page = (name: string) => fileURLToPath(new URL(name, import.meta.url));
 
+// The stream pages call MobilityAPI same-origin: the dev and preview servers proxy
+// those paths to it (http://localhost:8088 by default, MFAPI_ORIGIN otherwise), so
+// the Server-Sent Events stream is not a cross-origin request.
+const origin = process.env.MFAPI_ORIGIN ?? 'http://localhost:8088';
+const proxy = {
+	'/collections': { target: origin, changeOrigin: true },
+	'/health': { target: origin, changeOrigin: true },
+};
+
 export default defineConfig({
 	build: {
 		rollupOptions: {
-			input: { files: page('files/index.html') },
+			input: {
+				files: page('files/index.html'),
+				stream: page('stream/map/index.html'),
+				fleet: page('stream/map/fleet.html'),
+			},
 		},
 	},
+	server: { proxy },
+	preview: { proxy },
 	// meos.js ships its own wasm, resolved at runtime; one copy of the deck.gl
 	// and luma.gl stack serves every page.
 	optimizeDeps: {

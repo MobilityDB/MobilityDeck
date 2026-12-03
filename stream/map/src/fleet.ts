@@ -5,7 +5,7 @@
  * once (MEOS-sampled to a viz interval, decoupled into WGS84 path + epoch
  * timestamps — efficient transport, not render geometry), and MEOS.js builds a
  * TGeomPoint per ship. Every animation frame, MEOS.js computes the live position
- * of the whole fleet with valueAtTimestamp on one global clock — massive
+ * of the whole fleet with positionAt of meos.js/viewer on one global clock — massive
  * real-time temporal processing client-side — and DeckGL only draws the result.
  * A QGIS-style controller (play/pause, scrubber, pace) drives the clock.
  */
@@ -15,6 +15,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { MapboxOverlay } from '@deck.gl/mapbox';
 import { ScatterplotLayer, PathLayer } from '@deck.gl/layers';
 import { initMeos, TGeomPoint } from 'meos.js';
+import { positionAt } from 'meos.js/viewer';
 
 const statusEl = document.getElementById('status')!;
 const countEl = document.getElementById('count')!;
@@ -33,7 +34,7 @@ const MAX_SHIPS = Number(params.get('ships') ?? 0);   // 0 = all
 const RECORD = Number(params.get('record') ?? 0);     // seconds; >0 captures fleet.webm on the GPU
 
 const EPOCH_2000_MS = Date.UTC(2000, 0, 1);
-const toTstz = (ms: number): number => Math.round((ms - EPOCH_2000_MS) * 1000); // MEOS µs since 2000
+const toTstz = (ms: number): bigint => BigInt(Math.round((ms - EPOCH_2000_MS) * 1000)); // MEOS µs since 2000
 const toMeosTs = (ms: number): string =>
 	new Date(ms).toISOString().replace('T', ' ').replace(/\.\d+Z$/, '+00');
 const fmtClock = (ms: number): string =>
@@ -50,18 +51,6 @@ function palette(id: number): [number, number, number] {
 	const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x]
 		: h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
 	return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
-}
-
-// regex-free WKT point parse — runs once per ship per frame, so keep it cheap
-function parsePoint(wkt: string): [number, number] | null {
-	const o = wkt.indexOf('(');
-	if (o < 0) return null;
-	const sp = wkt.indexOf(' ', o);
-	const cl = wkt.indexOf(')', sp);
-	if (sp < 0 || cl < 0) return null;
-	const lon = parseFloat(wkt.slice(o + 1, sp));
-	const lat = parseFloat(wkt.slice(sp + 1, cl));
-	return Number.isFinite(lon) && Number.isFinite(lat) ? [lon, lat] : null;
 }
 
 // pace slider 0..1000 -> whole span played in this many ms (1000 = fast)
@@ -263,8 +252,7 @@ async function main(): Promise<void> {
 		const tstz = toTstz(clockMs);
 		const dots: { position: [number, number]; color: [number, number, number] }[] = [];
 		for (const s of fleet) {                              // MEOS.js: live position of every ship, this frame
-			const wkt = s.traj.valueAtTimestamp(tstz);
-			const pt = wkt ? parsePoint(wkt) : null;          // null when absent / in a gap
+			const pt = positionAt(s.traj, tstz);             // null when absent / in a gap
 			if (pt) dots.push({ position: pt, color: s.col });
 		}
 		overlay.setProps({
@@ -297,7 +285,7 @@ async function main(): Promise<void> {
 			if (!seqs.length) continue;
 			const wkt = seqs.length === 1 ? seqs[0] : '{' + seqs.join(', ') + '}';
 			try {
-				fleet.push({ id, traj: TGeomPoint.fromString(wkt), col: palette(id) });
+				fleet.push({ id, traj: TGeomPoint.fromText(wkt), col: palette(id) });
 				built++;
 			} catch { /* skip a malformed trajectory */ }
 		}

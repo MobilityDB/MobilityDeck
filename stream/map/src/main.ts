@@ -5,7 +5,7 @@
  * its Server-Sent Events position stream, and animates the moving feature over a
  * MapLibre basemap with DeckGL. The temporal logic runs in the browser via
  * MEOS.js (WebAssembly): the streamed vertices are assembled into a TGeomPoint,
- * and `valueAtTimestamp` interpolates the position at the animation clock, so the
+ * and `positionAt` of meos.js/viewer interpolates the position at the animation clock, so the
  * dot moves smoothly between the vertices the stream delivers.
  */
 
@@ -14,6 +14,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { MapboxOverlay } from '@deck.gl/mapbox';
 import { ScatterplotLayer, PathLayer } from '@deck.gl/layers';
 import { initMeos, TGeomPoint } from 'meos.js';
+import { positionAt } from 'meos.js/viewer';
 
 const statusEl = document.getElementById('status')!;
 const posEl = document.getElementById('pos')!;
@@ -59,16 +60,12 @@ function aggColor(v: number): [number, number, number] {
 }
 
 const EPOCH_2000_MS = Date.UTC(2000, 0, 1);
-const toTstz = (ms: number): number => Math.round((ms - EPOCH_2000_MS) * 1000);
+// MEOS.js counts a timestamp in microseconds from the start of 2000 UTC, as a bigint.
+const toTstz = (ms: number): bigint => BigInt(Math.round((ms - EPOCH_2000_MS) * 1000));
 
 // "YYYY-MM-DD HH:MM:SS+00" — the timestamp form MEOS' text parser accepts.
 const toMeosTs = (ms: number): string =>
 	new Date(ms).toISOString().replace('T', ' ').replace(/\.\d+Z$/, '+00');
-
-function parsePoint(wkt: string): [number, number] | null {
-	const m = wkt.match(/\(\s*([-\d.eE+]+)\s+([-\d.eE+]+)/);
-	return m ? [parseFloat(m[1]), parseFloat(m[2])] : null;
-}
 
 // Accumulated trajectory vertices, keyed by their source timestamp so the looped
 // replay does not grow the path. Each vertex carries an ordered clock in ms.
@@ -83,7 +80,8 @@ function rebuild(): void {
 	const body = verts
 		.map(v => `POINT(${v.lon} ${v.lat})@${toMeosTs(v.ms)}`)
 		.join(', ');
-	traj = TGeomPoint.fromString(`[${body}]`);
+	traj?.free();
+	traj = TGeomPoint.fromText(`[${body}]`);
 	startMs = verts[0].ms;
 	endMs = verts[verts.length - 1].ms;
 }
@@ -153,8 +151,7 @@ async function main(): Promise<void> {
 		if (traj && endMs > startMs) {
 			const phase = (t % PERIOD_MS) / PERIOD_MS;
 			const clock = startMs + phase * (endMs - startMs);
-			const wkt = traj.valueAtTimestamp(toTstz(clock));
-			const pt = wkt ? parsePoint(wkt) : null;
+			const pt = positionAt(traj, toTstz(clock));
 			if (pt) {
 				posEl.textContent = `${pt[0].toFixed(4)}, ${pt[1].toFixed(4)}`;
 				overlay.setProps({
