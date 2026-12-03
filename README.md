@@ -25,3 +25,9 @@ npm run dev     # then open /files/
 
 `npm run data` reads the trips of the MobilityDB commit it names; give it the path or URL of
 another `berlinmod_trips.csv` to draw that one.
+
+## A Flink stream
+
+`stream/` draws moving objects as a Flink job computes them: positions arrive over MQTT and Kafka,
+a PyFlink job writes them to MobilityDB, and a websocket server feeds the deck.gl page. Its README
+states how to run each part.
