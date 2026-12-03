@@ -2,7 +2,7 @@
 
 ## Demo
 
-![Demo animation](./demo.gif)
+![Demo animation](https://raw.githubusercontent.com/MobilityDB/MobilityFlink-Deck/main/demo.gif)
 
 
 ## Architecture (ingestion)
