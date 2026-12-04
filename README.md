@@ -31,3 +31,10 @@ another `berlinmod_trips.csv` to draw that one.
 `stream/` draws moving objects as a Flink job computes them: positions arrive over MQTT and Kafka,
 a PyFlink job writes them to MobilityDB, and a websocket server feeds the deck.gl page. Its README
 states how to run each part.
+
+## A MobilityAPI stream
+
+`stream/map/` draws what a continuous query of [MobilityAPI](https://github.com/MobilityDB/MobilityAPI)
+streams: one moving feature (`/stream/map/index.html`) or a fleet of ships (`/stream/map/fleet.html`),
+each position computed by MEOS.js at the clock from the vertices the stream delivers. `npm run dev`
+proxies the requests of the pages to MobilityAPI at `http://localhost:8088`, or at `MFAPI_ORIGIN`.

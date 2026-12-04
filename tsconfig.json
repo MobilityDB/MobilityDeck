@@ -9,5 +9,5 @@
     "skipLibCheck": true,
     "types": ["vite/client"]
   },
-  "include": ["files", "vite.config.ts"]
+  "include": ["files", "stream/map/src", "vite.config.ts"]
 }
