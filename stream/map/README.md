@@ -16,6 +16,11 @@ moves smoothly between the vertices the stream delivers.
   delivers values. Speed is the vessel's reported speed over ground (AIS SOG),
   stored as a temporal property and delivered by a windowed-average continuous
   query, so the chart accumulates the running average of the last observations.
+  A click on a ship, or on its row in the list of the ships at the clock, follows
+  it, the camera easing to its position every half second; a double click on the
+  row or the stop button ends it. A panel, hidden by unticking *statistics*,
+  states the ships built, those at the clock, the instants read and the frame
+  rate, and a ship's tooltip names it with the clock.
 - **`index.html`** — a minimal single-feature map.
 
 ## Common base with the static tutorial

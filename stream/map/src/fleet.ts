@@ -7,7 +7,9 @@
  * TGeomPoint per ship. Every animation frame, MEOS.js computes the live position
  * of the whole fleet with positionAt of meos.js/viewer on one global clock — massive
  * real-time temporal processing client-side — and DeckGL only draws the result.
- * A QGIS-style controller (play/pause, scrubber, pace) drives the clock.
+ * A QGIS-style controller (play/pause, scrubber, pace) drives the clock. A click
+ * on a ship or on its row in the list follows it, the camera easing to its
+ * position at the clock; a panel states the ships, instants and frame rate.
  */
 
 import maplibregl from 'maplibre-gl';
@@ -26,6 +28,17 @@ const tnowEl = document.getElementById('tnow')!;
 const tstartEl = document.getElementById('tstart')!;
 const tendEl = document.getElementById('tend')!;
 const chartCanvas = document.getElementById('chart') as HTMLCanvasElement;
+const followEl = document.getElementById('following')!;
+const followIdEl = document.getElementById('followid')!;
+const unfollowBtn = document.getElementById('unfollow')!;
+const shipsEl = document.getElementById('ships')!;
+const shipCountEl = document.getElementById('shipcount')!;
+const statsEl = document.getElementById('stats')!;
+const showStats = document.getElementById('showstats') as HTMLInputElement;
+const statShipsEl = document.getElementById('statships')!;
+const statActiveEl = document.getElementById('statactive')!;
+const statInstantsEl = document.getElementById('statinstants')!;
+const statFpsEl = document.getElementById('statfps')!;
 
 const params = new URLSearchParams(location.search);
 const CID = params.get('cid') ?? 'ships';
@@ -43,6 +56,11 @@ const fmtShort = (ms: number): string =>
 	new Date(ms).toISOString().slice(5, 16).replace('T', ' ');
 
 interface Ship { id: number; traj: TGeomPoint; col: [number, number, number]; }
+interface Dot { id: number; position: [number, number]; color: [number, number, number]; }
+
+// the camera follows a ship this often, zooming in to at least this level
+const FOLLOW_MS = 500;
+const FOLLOW_ZOOM = 9;
 type Seg = { path: [number, number][]; t: number[] };
 
 function palette(id: number): [number, number, number] {
@@ -173,6 +191,8 @@ async function main(): Promise<void> {
 	let recCtx: CanvasRenderingContext2D | null = null;
 	const overlay = new MapboxOverlay({
 		interleaved: false, layers: [],
+		getTooltip: ({ object }) => (object ? `ship ${(object as Dot).id}\n${fmtClock(clockMs)}` : null),
+		onClick: ({ object }) => { if (object) follow((object as Dot).id); },
 		onAfterRender: () => {
 			if (!recCtx) return;
 			const ml = map.getCanvas();
@@ -243,6 +263,52 @@ async function main(): Promise<void> {
 	// fleet fills in progressively as MEOS builds it (below); the loop renders
 	// whatever exists so far, so the map is live from the first frame.
 	const fleet: Ship[] = [];
+	let instants = 0;
+
+	// the ships at the clock, as the last frame drew them
+	let lastDots: Dot[] = [];
+	let followId: number | null = null;
+	let frames = 0, statT = performance.now();
+
+	function follow(id: number | null): void {
+		followId = id;
+		followEl.style.display = id === null ? 'none' : '';
+		followIdEl.textContent = id === null ? '' : String(id);
+		renderList();
+	}
+	unfollowBtn.addEventListener('click', () => follow(null));
+
+	// one row per ship at the clock: a click follows it, a double click stops
+	function renderList(): void {
+		const ids = lastDots.map(d => d.id).sort((a, b) => a - b);
+		shipCountEl.textContent = String(ids.length);
+		shipsEl.replaceChildren(...ids.slice(0, 500).map(id => {
+			const row = document.createElement('div');
+			row.className = id === followId ? 'ship following' : 'ship';
+			row.textContent = id === followId ? `${id} • following` : String(id);
+			row.addEventListener('click', () => follow(id));
+			row.addEventListener('dblclick', () => follow(null));
+			return row;
+		}));
+	}
+
+	setInterval(() => {
+		if (followId === null) return;
+		const d = lastDots.find(x => x.id === followId);
+		if (d) map.easeTo({ center: d.position, zoom: Math.max(map.getZoom(), FOLLOW_ZOOM), duration: FOLLOW_MS });
+	}, FOLLOW_MS);
+
+	setInterval(() => {
+		const now = performance.now();
+		statFpsEl.textContent = String(Math.round((frames * 1000) / (now - statT)));
+		frames = 0; statT = now;
+		statShipsEl.textContent = String(fleet.length);
+		statActiveEl.textContent = String(lastDots.length);
+		statInstantsEl.textContent = String(instants);
+		renderList();
+	}, 500);
+	showStats.addEventListener('change', () => { statsEl.style.display = showStats.checked ? '' : 'none'; });
+
 	function frame(t: number): void {
 		const dt = lastT ? t - lastT : 0; lastT = t;
 		if (playing) {
@@ -250,20 +316,23 @@ async function main(): Promise<void> {
 			if (clockMs > tmaxMs) clockMs = tminMs;          // loop
 		}
 		const tstz = toTstz(clockMs);
-		const dots: { position: [number, number]; color: [number, number, number] }[] = [];
+		const dots: Dot[] = [];
 		for (const s of fleet) {                              // MEOS.js: live position of every ship, this frame
 			const pt = positionAt(s.traj, tstz);             // null when absent / in a gap
-			if (pt) dots.push({ position: pt, color: s.col });
+			if (pt) dots.push({ id: s.id, position: pt, color: s.col });
 		}
+		lastDots = dots;
+		frames++;
 		overlay.setProps({
 			layers: [
 				trailLayer,
 				// crisp bright ship heads (the glowing trails carry the glow)
-				new ScatterplotLayer<{ position: [number, number]; color: [number, number, number] }>({
-					id: 'dots', data: dots,
+				new ScatterplotLayer<Dot>({
+					id: 'dots', data: dots, pickable: true,
 					getPosition: d => d.position,
 					getFillColor: d => [Math.min(255, d.color[0] + 70), Math.min(255, d.color[1] + 70), Math.min(255, d.color[2] + 70)],
-					getRadius: 2.6, radiusUnits: 'pixels', radiusMinPixels: 2,
+					getRadius: d => (d.id === followId ? 6 : 2.6), radiusUnits: 'pixels', radiusMinPixels: 2,
+					updateTriggers: { getRadius: followId },
 				}),
 			],
 		});
@@ -279,14 +348,15 @@ async function main(): Promise<void> {
 	let built = 0;
 	for (let i = 0; i < ids.length; i += 50) {
 		for (const id of ids.slice(i, i + 50)) {
-			const seqs = byId.get(id)!
-				.filter(s => s.path.length >= 2)
+			const segs = byId.get(id)!.filter(s => s.path.length >= 2);
+			const seqs = segs
 				.map(s => '[' + s.path.map((p, k) => `POINT(${p[0]} ${p[1]})@${toMeosTs(s.t[k] * 1000)}`).join(', ') + ']');
 			if (!seqs.length) continue;
 			const wkt = seqs.length === 1 ? seqs[0] : '{' + seqs.join(', ') + '}';
 			try {
 				fleet.push({ id, traj: TGeomPoint.fromText(wkt), col: palette(id) });
 				built++;
+				instants += segs.reduce((n, s) => n + s.path.length, 0);
 			} catch { /* skip a malformed trajectory */ }
 		}
 		countEl.textContent = String(built);

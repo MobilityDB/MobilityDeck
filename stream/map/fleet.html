@@ -39,6 +39,19 @@
 			}
 			#hud h1 { font-size: 14px; margin: 0 0 4px; }
 			#status { color: #555; }
+			#following { margin-top: 4px; }
+			#following button { margin-left: 6px; font-size: 11px; cursor: pointer; }
+			.panel {
+				position: absolute; z-index: 1; background: rgba(17, 22, 28, 0.88);
+				color: #cdd6e0; border-radius: 6px; padding: 8px 10px;
+				font-size: 12px; font-variant-numeric: tabular-nums;
+			}
+			#side { top: 120px; right: 12px; width: 150px; max-height: calc(100% - 340px); overflow-y: auto; }
+			#side h2 { font-size: 12px; margin: 0 0 6px; border-bottom: 1px solid #3a4c5c; padding-bottom: 4px; }
+			.ship { cursor: pointer; padding: 2px 0; border-bottom: 1px solid #26303a; }
+			.ship.following { color: #ffc83c; font-weight: 600; }
+			#stats { left: 12px; bottom: 196px; min-width: 170px; }
+			#statstoggle { position: absolute; z-index: 1; left: 12px; bottom: 196px; }
 		</style>
 	</head>
 	<body>
@@ -59,6 +72,18 @@
 			<h1>MF Stream — animated fleet</h1>
 			<div id="status">starting…</div>
 			<div>ships: <span id="count">0</span></div>
+			<div id="following" style="display:none">following <b id="followid"></b><button id="unfollow" title="Stop following">stop</button></div>
+			<label><input id="showstats" type="checkbox" checked /> statistics</label>
+		</div>
+		<div id="side" class="panel">
+			<h2>At the clock (<span id="shipcount">0</span>)</h2>
+			<div id="ships"></div>
+		</div>
+		<div id="stats" class="panel">
+			<div>ships built: <span id="statships">0</span></div>
+			<div>at the clock: <span id="statactive">0</span></div>
+			<div>instants: <span id="statinstants">0</span></div>
+			<div>frames per second: <span id="statfps">0</span></div>
 		</div>
 		<script type="module" src="./src/fleet.ts"></script>
 	</body>
