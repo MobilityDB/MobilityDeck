@@ -1,28 +1,35 @@
 /**
  * MF Stream — animated fleet: the production-grade animated counterpart of the
  * DB tutorial. Its distinctive feature over a plain DeckGL demo is that **MEOS
- * runs in the browser (WebAssembly)**: the tier ships every vessel's trajectory
- * once (MEOS-sampled to a viz interval, decoupled into WGS84 path + epoch
- * timestamps — efficient transport, not render geometry), and MEOS.js builds a
- * TGeomPoint per ship. Every animation frame, MEOS.js computes the live position
- * of the whole fleet with positionAt of meos.js/viewer on one global clock — massive
- * real-time temporal processing client-side — and DeckGL only draws the result.
- * A QGIS-style controller (play/pause, scrubber, pace) drives the clock. A click
- * on a ship or on its row in the list follows it, the camera easing to its
- * position at the clock; a panel states the ships, instants and frame rate.
+ * runs in the browser (WebAssembly)**: the page registers a position query over
+ * the whole collection on the tier (`/collections/{cid}/tgsequence/queries`),
+ * which plays the positions of every ship, sampled to a viz interval, on the
+ * clock of their timestamps at a speed, each tagged with its ship and the
+ * number of its sequence. MEOS.js builds a TGeomPoint per ship from what has
+ * arrived, a new sequence wherever the number changes, so no ship crosses a
+ * gap of its AIS track. Every animation frame, MEOS.js computes the live
+ * position of the whole fleet with positionAt of meos.js/viewer on one global
+ * clock — massive real-time temporal processing client-side — and DeckGL only
+ * draws the result. The clock follows the stream; the scrubber moves it within
+ * what has arrived, and once the stream has played once the clock loops over
+ * the whole span. The tier skips a client that falls behind, so a page too busy
+ * to read the stream holds fewer positions than the stream sent; the panel
+ * states how many it holds. A click on a ship or on its row in the list
+ * follows it, the camera easing to its position at the clock; a panel states
+ * the ships, instants and frame rate.
  */
 
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { MapboxOverlay } from '@deck.gl/mapbox';
 import { ScatterplotLayer, PathLayer } from '@deck.gl/layers';
-import { initMeos, TGeomPoint } from 'meos.js';
+import { initMeos, TGeomPoint, TPoint, TSequenceSet } from 'meos.js';
 import { positionAt } from 'meos.js/viewer';
 
 const statusEl = document.getElementById('status')!;
 const countEl = document.getElementById('count')!;
 const scrub = document.getElementById('scrub') as HTMLInputElement;
-const speedSlider = document.getElementById('speed') as HTMLInputElement;
+const speedEl = document.getElementById('speedval')!;
 const playBtn = document.getElementById('playpause')!;
 const tnowEl = document.getElementById('tnow')!;
 const tstartEl = document.getElementById('tstart')!;
@@ -43,25 +50,40 @@ const statFpsEl = document.getElementById('statfps')!;
 const params = new URLSearchParams(location.search);
 const CID = params.get('cid') ?? 'ships';
 const SAMPLE = Number(params.get('sample') ?? 180);   // tier viz-sampling interval (seconds)
+const SPEED = Number(params.get('speed') ?? 600);     // seconds of positions played in a second
+const INTERVAL_MS = Number(params.get('intervalMs') ?? 100);   // how often the tier sends what is due
 const MAX_SHIPS = Number(params.get('ships') ?? 0);   // 0 = all
 const RECORD = Number(params.get('record') ?? 0);     // seconds; >0 captures fleet.webm on the GPU
 
+// the clock trails the newest position by one sampling interval, so a ship
+// sampled every SAMPLE seconds has its next position before the clock reaches it
+const LAG_MS = Math.max(SAMPLE, 60) * 1000;
+// how often the ships whose positions arrived are rebuilt in MEOS.js, and
+// their trails redrawn
+const REBUILD_MS = 1000;
+const TRAILS_MS = 5000;
+
 const EPOCH_2000_MS = Date.UTC(2000, 0, 1);
 const toTstz = (ms: number): bigint => BigInt(Math.round((ms - EPOCH_2000_MS) * 1000)); // MEOS µs since 2000
-const toMeosTs = (ms: number): string =>
-	new Date(ms).toISOString().replace('T', ' ').replace(/\.\d+Z$/, '+00');
 const fmtClock = (ms: number): string =>
 	new Date(ms).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
 const fmtShort = (ms: number): string =>
 	new Date(ms).toISOString().slice(5, 16).replace('T', ' ');
 
-interface Ship { id: number; traj: TGeomPoint; col: [number, number, number]; }
+// a position of a ship, with the number of its sequence
+interface Fix { ms: number; xy: [number, number]; seq: number; }
+// the positions of one sequence of a ship, in timestamp order
+interface Seq { ms: number[]; path: [number, number][]; }
+interface Ship {
+	id: number; fixes: Map<number, Fix>; seqs: Seq[];
+	traj: TGeomPoint | null; col: [number, number, number]; dirty: boolean;
+}
 interface Dot { id: number; position: [number, number]; color: [number, number, number]; }
+interface Position { id: number; datetime: string; coordinates: [number, number]; sequence: number; }
 
 // the camera follows a ship this often, zooming in to at least this level
 const FOLLOW_MS = 500;
 const FOLLOW_ZOOM = 9;
-type Seg = { path: [number, number][]; t: number[] };
 
 function palette(id: number): [number, number, number] {
 	const h = (id * 137.508) % 360;
@@ -70,10 +92,6 @@ function palette(id: number): [number, number, number] {
 		: h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
 	return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
 }
-
-// pace slider 0..1000 -> whole span played in this many ms (1000 = fast)
-const sliderToPlayback = (v: number) => 180000 - (v / 1000) * 165000;   // 180 s (slow) … 15 s (fast)
-const yieldToBrowser = () => new Promise(r => setTimeout(r, 0));
 
 // --- evolving chart: average speed over ground by ship type, swept by the clock ---
 const SHIPTYPE_COLOR: Record<string, [number, number, number]> = {
@@ -86,6 +104,7 @@ const SHIPTYPE_COLOR: Record<string, [number, number, number]> = {
 interface ChartSeries { type: string; color: [number, number, number]; pts: { ms: number; v: number }[]; }
 let chartSeries: ChartSeries[] = [];
 let chartMaxV = 1;
+let chartMinMs = 0, chartMaxMs = 0;
 
 // draw the chart each frame: full curves faint, the portion up to `clockMs` bold,
 // a playhead at the current time — the animated sibling of the static category chart
@@ -139,26 +158,37 @@ function drawChart(clockMs: number, tminMs: number, tmaxMs: number): void {
 	}
 }
 
+// the sequences of a ship: its positions in timestamp order, a new sequence
+// wherever the number of the sequence changes
+function sequences(ship: Ship): Seq[] {
+	const out: Seq[] = [];
+	let no = NaN;
+	for (const f of [...ship.fixes.values()].sort((a, b) => a.ms - b.ms)) {
+		if (f.seq !== no) { out.push({ ms: [], path: [] }); no = f.seq; }
+		out[out.length - 1].ms.push(f.ms);
+		out[out.length - 1].path.push(f.xy);
+	}
+	return out;
+}
+
+// a ship's trajectory, built by MEOS.js from the coordinates of its positions
+// (tpointseq_make_coords): one sequence per sequence of the stream, a sequence
+// set when there are several
+function trajectory(ship: Ship): TGeomPoint {
+	const seqs = ship.seqs.map(s => TPoint.makeCoords(s.path.map(p => p[0]), s.path.map(p => p[1]), [],
+		s.ms.map(toTstz), 4326, false, true, true, 'linear', false));
+	if (seqs.length === 1) return seqs[0] as TGeomPoint;
+	try {
+		return TSequenceSet.make(seqs, true) as TGeomPoint;
+	} finally {
+		for (const s of seqs) s.free();
+	}
+}
+
 async function main(): Promise<void> {
 	statusEl.textContent = 'initialising MEOS (WebAssembly)…';
 	await initMeos();
-	statusEl.textContent = `loading the "${CID}" fleet…`;
-	const res = await fetch(`/collections/${CID}/trajectories?sample=${SAMPLE}`);
-	if (!res.ok) {
-		throw new Error(`collection "${CID}" trajectories unavailable (${res.status}); load it with tutorial/setup/load_ships.sql`);
-	}
-	const doc = (await res.json()) as { trips: { id: number; path: [number, number][]; timestamps: number[] }[]; tmin: number; tmax: number };
-	const tminMs = doc.tmin * 1000, tmaxMs = doc.tmax * 1000;
-	const spanMs = tmaxMs - tminMs;
-
-	// group gap-free segments by vessel
-	const byId = new Map<number, Seg[]>();
-	for (const tr of doc.trips) {
-		if (!byId.has(tr.id)) byId.set(tr.id, []);
-		byId.get(tr.id)!.push({ path: tr.path, t: tr.timestamps });
-	}
-	let ids = [...byId.keys()];
-	if (MAX_SHIPS > 0 && ids.length > MAX_SHIPS) ids = ids.slice(0, MAX_SHIPS);
+	speedEl.textContent = `×${SPEED}`;
 
 	// fetch the aggregate time series (avg SOG per ship type) for the evolving chart
 	fetch(`/collections/${CID}/timeseries?step=600`).then(async tr => {
@@ -174,6 +204,8 @@ async function main(): Promise<void> {
 		out.sort((a, b) => b.pts.length - a.pts.length);
 		chartSeries = out.slice(0, 7);
 		chartMaxV = Math.max(1, Math.ceil(Math.max(...chartSeries.flatMap(s => s.pts.map(p => p.v))) / 5) * 5);
+		chartMinMs = ts.buckets[0] * 1000;
+		chartMaxMs = ts.buckets[ts.buckets.length - 1] * 1000;
 	}).catch(() => { /* chart is optional */ });
 
 	// --- map + basemap + controls FIRST so the view shows immediately ---
@@ -225,45 +257,129 @@ async function main(): Promise<void> {
 		setTimeout(() => mr.stop(), seconds * 1000);
 	}
 
-	// static route trails, straight from the sampled paths (no MEOS needed)
-	const trails = ids.flatMap(id => byId.get(id)!.map(s => ({ path: s.path, color: palette(id) })));
-	map.once('load', () => {
-		let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
-		for (const tr of trails) for (const [x, y] of tr.path) {
-			minx = Math.min(minx, x); miny = Math.min(miny, y);
-			maxx = Math.max(maxx, x); maxy = Math.max(maxy, y);
-		}
-		if (Number.isFinite(minx) && maxx > minx) {
-			map.fitBounds([[minx, miny], [maxx, maxy]], { padding: 40, duration: 0 });
-		}
-	});
-	// coloured route web on the dark basemap (normal blending — no over-bright blobs)
-	const trailLayer = new PathLayer<{ path: [number, number][]; color: [number, number, number] }>({
-		id: 'trails', data: trails,
-		getPath: d => d.path, getColor: d => d.color,
-		getWidth: 1, widthUnits: 'pixels', opacity: 0.4, capRounded: true, jointRounded: true,
-	});
+	// --- the ships, built from the stream as their positions arrive ---
+	const ships = new Map<number, Ship>();
+	let instants = 0;
+	let firstMs = NaN, newestMs = NaN;   // the span of the positions received
+	// the tier sends a position only to the clients connected when it is due,
+	// so the page may join after the first: it reads on until the stream,
+	// started again from its first position, is back at the first one it read
+	let joinedMs = NaN, lastMs = NaN;
+	let wrapped = false;
+	let complete = false;                 // the stream has played once
+	let trails: { path: [number, number][]; color: [number, number, number] }[] = [];
+	let trailLayer: PathLayer<{ path: [number, number][]; color: [number, number, number] }> | null = null;
 
-	// --- temporal controller: one global clock over the AIS span ---
+	statusEl.textContent = `registering the position query of "${CID}"…`;
+	const base = `/collections/${CID}/tgsequence/queries`;
+	const res = await fetch(base, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ intervalMs: INTERVAL_MS, sample: SAMPLE, speed: SPEED }),
+	});
+	if (!res.ok) {
+		throw new Error(`collection "${CID}" cannot be streamed (${res.status}); load it with tutorial/setup/load_ships.sql`);
+	}
+	const link = (await res.json()) as { queryId: string; channel: string };
+	const stop = () => { fetch(`${base}/${link.queryId}`, { method: 'DELETE' }).catch(() => { /* gone */ }); };
+	window.addEventListener('pagehide', stop);
+	statusEl.textContent = `streaming "${CID}" (query ${link.queryId})`;
+
+	const es = new EventSource(link.channel);
+	es.addEventListener('instant', ev => {
+		const p = JSON.parse((ev as MessageEvent).data) as Position;
+		const ms = Date.parse(p.datetime);
+		if (Number.isNaN(ms)) return;
+		if (ms < lastMs) wrapped = true;      // the stream starts again from its first position
+		lastMs = ms;
+		if (Number.isNaN(joinedMs)) joinedMs = firstMs = clockMs = ms;
+		if (wrapped && ms >= joinedMs) {
+			// the stream has played once: the query is stopped
+			complete = true;
+			es.close();
+			stop();
+			statusEl.textContent = `${ships.size} ships · ${instants} positions · stream played · MEOS.js computing positions live`;
+			if (RECORD > 0) {
+				clockMs = firstMs;                 // start the clip at the first instant
+				playing = true;
+				setTimeout(() => record(RECORD), 600);
+			}
+			return;
+		}
+		firstMs = Math.min(firstMs, ms);
+		newestMs = Number.isNaN(newestMs) ? ms : Math.max(newestMs, ms);
+		let ship = ships.get(p.id);
+		if (!ship) {
+			if (MAX_SHIPS > 0 && ships.size >= MAX_SHIPS) return;
+			ship = { id: p.id, fixes: new Map(), seqs: [], traj: null, col: palette(p.id), dirty: false };
+			ships.set(p.id, ship);
+		}
+		if (ship.fixes.has(ms)) return;
+		ship.fixes.set(ms, { ms, xy: [p.coordinates[0], p.coordinates[1]], seq: p.sequence });
+		ship.dirty = true;
+		instants++;
+	});
+	es.onerror = () => {
+		if (!complete) statusEl.textContent = 'stream error (is the tier running?)';
+	};
+
+	// rebuild in MEOS.js the ships whose positions arrived
+	let trailsStale = false;
+	setInterval(() => {
+		for (const ship of ships.values()) {
+			if (!ship.dirty) continue;
+			ship.dirty = false;
+			trailsStale = true;
+			ship.seqs = sequences(ship);
+			try {
+				const traj = trajectory(ship);
+				ship.traj?.free();
+				ship.traj = traj;
+			} catch { /* keep the last trajectory built */ }
+		}
+		countEl.textContent = String(ships.size);
+	}, REBUILD_MS);
+
+	// redraw the trails of the ships rebuilt since the last redraw
+	let fitted = false;
+	setInterval(() => {
+		if (!trailsStale) return;
+		trailsStale = false;
+		trails = [...ships.values()].flatMap(s => s.seqs.filter(q => q.path.length >= 2)
+			.map(q => ({ path: q.path, color: s.col })));
+		trailLayer = new PathLayer<{ path: [number, number][]; color: [number, number, number] }>({
+			id: 'trails', data: trails,
+			getPath: d => d.path, getColor: d => d.color,
+			getWidth: 1, widthUnits: 'pixels', opacity: 0.4, capRounded: true, jointRounded: true,
+		});
+		if (!fitted && trails.length) {
+			let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+			for (const tr of trails) for (const [x, y] of tr.path) {
+				minx = Math.min(minx, x); miny = Math.min(miny, y);
+				maxx = Math.max(maxx, x); maxy = Math.max(maxy, y);
+			}
+			if (maxx > minx) {
+				map.fitBounds([[minx, miny], [maxx, maxy]], { padding: 40, duration: 0 });
+				fitted = true;
+			}
+		}
+	}, TRAILS_MS);
+
+	// --- temporal controller: one global clock following the stream ---
 	let playing = true;
-	let clockMs = tminMs, lastT = 0;
-	let playbackMs = sliderToPlayback(Number(speedSlider.value));
-	tstartEl.textContent = fmtShort(tminMs);
-	tendEl.textContent = fmtShort(tmaxMs);
+	let clockMs = 0, lastT = 0;
+	// the latest instant the clock may show: behind the newest position while
+	// the stream runs, the last position once it is complete
+	const liveEdge = (): number => (complete ? newestMs : newestMs - LAG_MS);
 	playBtn.addEventListener('click', () => {
 		playing = !playing;
 		playBtn.textContent = playing ? '⏸' : '▶';
 	});
 	scrub.addEventListener('input', () => {
+		if (Number.isNaN(firstMs)) return;
 		playing = false; playBtn.textContent = '▶';
-		clockMs = tminMs + (Number(scrub.value) / 1000) * spanMs;
+		clockMs = firstMs + (Number(scrub.value) / 1000) * Math.max(0, liveEdge() - firstMs);
 	});
-	speedSlider.addEventListener('input', () => { playbackMs = sliderToPlayback(Number(speedSlider.value)); });
-
-	// fleet fills in progressively as MEOS builds it (below); the loop renders
-	// whatever exists so far, so the map is live from the first frame.
-	const fleet: Ship[] = [];
-	let instants = 0;
 
 	// the ships at the clock, as the last frame drew them
 	let lastDots: Dot[] = [];
@@ -302,7 +418,7 @@ async function main(): Promise<void> {
 		const now = performance.now();
 		statFpsEl.textContent = String(Math.round((frames * 1000) / (now - statT)));
 		frames = 0; statT = now;
-		statShipsEl.textContent = String(fleet.length);
+		statShipsEl.textContent = String(ships.size);
 		statActiveEl.textContent = String(lastDots.length);
 		statInstantsEl.textContent = String(instants);
 		renderList();
@@ -311,21 +427,31 @@ async function main(): Promise<void> {
 
 	function frame(t: number): void {
 		const dt = lastT ? t - lastT : 0; lastT = t;
-		if (playing) {
-			clockMs += dt * (spanMs / playbackMs);
-			if (clockMs > tmaxMs) clockMs = tminMs;          // loop
-		}
-		const tstz = toTstz(clockMs);
 		const dots: Dot[] = [];
-		for (const s of fleet) {                              // MEOS.js: live position of every ship, this frame
-			const pt = positionAt(s.traj, tstz);             // null when absent / in a gap
-			if (pt) dots.push({ id: s.id, position: pt, color: s.col });
+		if (!Number.isNaN(firstMs)) {
+			const edge = liveEdge();
+			if (playing) {
+				clockMs += dt * SPEED;                         // the pace of the stream
+				if (complete && clockMs > edge) clockMs = firstMs;   // loop over the whole span
+				else if (clockMs > edge) clockMs = Math.max(firstMs, edge);   // never ahead of the stream
+			}
+			const tstz = toTstz(clockMs);
+			for (const s of ships.values()) {                 // MEOS.js: live position of every ship, this frame
+				if (!s.traj) continue;
+				const pt = positionAt(s.traj, tstz);         // null when absent / in a gap
+				if (pt) dots.push({ id: s.id, position: pt, color: s.col });
+			}
+			const span = Math.max(1, edge - firstMs);
+			scrub.value = String(Math.round(Math.min(1, Math.max(0, (clockMs - firstMs) / span)) * 1000));
+			tstartEl.textContent = fmtShort(firstMs);
+			tendEl.textContent = fmtShort(Math.max(firstMs, edge));
+			tnowEl.textContent = fmtClock(clockMs);
 		}
 		lastDots = dots;
 		frames++;
 		overlay.setProps({
 			layers: [
-				trailLayer,
+				...(trailLayer ? [trailLayer] : []),
 				// crisp bright ship heads (the glowing trails carry the glow)
 				new ScatterplotLayer<Dot>({
 					id: 'dots', data: dots, pickable: true,
@@ -336,41 +462,10 @@ async function main(): Promise<void> {
 				}),
 			],
 		});
-		scrub.value = String(Math.round(((clockMs - tminMs) / spanMs) * 1000));
-		tnowEl.textContent = fmtClock(clockMs);
-		drawChart(clockMs, tminMs, tmaxMs);
+		drawChart(clockMs, chartMinMs, chartMaxMs);
 		requestAnimationFrame(frame);
 	}
 	requestAnimationFrame(frame);
-
-	// build a gap-aware MEOS TGeomPoint per ship, in chunks that yield to the
-	// browser so the map stays responsive and ships pop in as they are built
-	let built = 0;
-	for (let i = 0; i < ids.length; i += 50) {
-		for (const id of ids.slice(i, i + 50)) {
-			const segs = byId.get(id)!.filter(s => s.path.length >= 2);
-			const seqs = segs
-				.map(s => '[' + s.path.map((p, k) => `POINT(${p[0]} ${p[1]})@${toMeosTs(s.t[k] * 1000)}`).join(', ') + ']');
-			if (!seqs.length) continue;
-			const wkt = seqs.length === 1 ? seqs[0] : '{' + seqs.join(', ') + '}';
-			try {
-				fleet.push({ id, traj: TGeomPoint.fromText(wkt), col: palette(id) });
-				built++;
-				instants += segs.reduce((n, s) => n + s.path.length, 0);
-			} catch { /* skip a malformed trajectory */ }
-		}
-		countEl.textContent = String(built);
-		statusEl.textContent = `MEOS building ${built}/${ids.length} ships…`;
-		await yieldToBrowser();
-	}
-	statusEl.textContent = `${built} ships · MEOS.js computing positions live`;
-
-	// frame-perfect capture on the GPU: ?record=<seconds> waits for the fleet to
-	// build, then records the composited canvas to fleet.webm
-	if (RECORD > 0) {
-		clockMs = tminMs;                          // start the clip at the first instant
-		setTimeout(() => record(RECORD), 600);
-	}
 }
 
 main().catch(e => { statusEl.textContent = 'error: ' + (e as Error).message; });

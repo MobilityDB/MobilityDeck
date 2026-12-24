@@ -28,7 +28,6 @@
 			}
 			#timebar button:hover { background: #3a4c5c; }
 			#scrub { flex: 1; accent-color: #2c7bb6; cursor: pointer; }
-			#speed { width: 110px; accent-color: #6aa0c8; cursor: pointer; }
 			#tnow { color: #ffc83c; font-weight: 600; min-width: 168px; text-align: right; }
 			.tlabel { color: #8aa0b2; white-space: nowrap; }
 			#hud {
@@ -65,8 +64,7 @@
 			<input id="scrub" type="range" min="0" max="1000" value="0" step="1" title="Time" />
 			<span id="tend" class="tlabel"></span>
 			<span id="tnow"></span>
-			<span class="tlabel">pace</span>
-			<input id="speed" type="range" min="0" max="1000" value="500" step="1" title="Playback pace" />
+			<span class="tlabel" title="Seconds of positions played in a second (?speed=)">speed <span id="speedval"></span></span>
 		</div>
 		<div id="hud">
 			<h1>MF Stream — animated fleet</h1>
