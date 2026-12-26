@@ -14,8 +14,12 @@
 //   ais.time          Float32Array: the timestamp of every instant, trip after trip, a whole
 //                     second of the day, which a float holds exactly
 //   ais.json          the time origin and range, the bounds, and the counts
+//   ais.mfjson.idx    Float64Array: the byte offset where each line of ais.mfjson ends
+//   ais.wkb           the WKB of every trip as an engine sends it, in binary, each after
+//                     its length (Uint32)
+//   ais.wkb.idx       Float64Array: the byte offset where each trip of ais.wkb ends
 //
-// bench/serve.ts serves the first N trips of either form.
+// bench/serve.ts serves the first N trips of every form.
 //
 //   node bench/prepare_formats.mjs
 
@@ -73,6 +77,32 @@ writeFileSync(file('ais.geojson.idx'), idx);
 writeFileSync(file('ais.count'), count);
 writeFileSync(file('ais.path'), path);
 writeFileSync(file('ais.time'), time);
+{
+	const name = 'ais.mfjson';
+	const bytes = readFileSync(file(name));
+	const ends = new Float64Array(trips.length);
+	let at = 0;
+	for (let i = 0; i < ends.length; i++) {
+		at = bytes.indexOf(10, at) + 1;
+		if (at === 0) throw new Error(`${name}: ${i} lines, ${ends.length} trips`);
+		ends[i] = at;
+	}
+	if (at !== bytes.length) throw new Error(`${name}: more lines than ${ends.length} trips`);
+	writeFileSync(file(`${name}.idx`), ends);
+}
+{
+	const wkb = openSync(file('ais.wkb'), 'w');
+	const ends = new Float64Array(trips.length);
+	let at = 0;
+	readFileSync(file('ais.hexwkb'), 'latin1').trimEnd().split('\n').forEach((hex, i) => {
+		const bytes = Buffer.from(hex, 'hex');
+		at += writeSync(wkb, new Uint8Array(new Uint32Array([bytes.length]).buffer));
+		at += writeSync(wkb, bytes);
+		ends[i] = at;
+	});
+	closeSync(wkb);
+	writeFileSync(file('ais.wkb.idx'), ends);
+}
 writeFileSync(file('ais.json'), JSON.stringify({
 	trips: trips.length, instants, timeOrigin, timeRange, bounds: [[w, s], [e, n]],
 }, null, '\t') + '\n');

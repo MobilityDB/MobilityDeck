@@ -32,3 +32,32 @@ first frame.
 
 Typed arrays load faster, by more as the trips grow, and need no parse. Once loaded, the two forms
 play alike.
+
+## MF-JSON against the arrays of `tpoint_coords`
+
+The trips as an engine answers them, decoded in the browser by `meos.js/deckgl` into the same paths
+and timestamps: their MF-JSON, which JavaScript parses, or their WKB in binary, which MEOS reads and
+whose `tpoint_coords` answers the arrays of coordinates and timestamps.
+
+```bash
+npm run bench -- --formats mfjson,wkb
+```
+
+The measures are those of the section above, on the same GPU, the machine running little else. The
+decoder is `meos.js/deckgl` of MEOS.js main at `7533d91c`, over the MEOS.js 2.0.0-beta.1 that
+`package.json` names. The decoder of that release calls MEOS once per timestamp, which makes the
+arrays slower than these figures.
+
+| Trips | Instants | Load, MF-JSON | Load, `tpoint_coords` | Ratio of a round, lowest to highest | Decoding, MF-JSON | Decoding, `tpoint_coords` |
+|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 125 182 | 277 ms | 241 ms | 1.03 to 1.18 | 92 ms | 85 ms |
+| 250 | 317 923 | 570 ms | 493 ms | 1.15 to 1.24 | 218 ms | 182 ms |
+| 500 | 469 884 | 702 ms | 601 ms | 0.91 to 1.22 | 334 ms | 242 ms |
+| 1000 | 726 392 | 996 ms | 792 ms | 1.04 to 1.26 | 487 ms | 376 ms |
+| 2000 | 2 035 381 | 2580 ms | 2088 ms | 1.19 to 1.47 | 1309 ms | 959 ms |
+| 5000 | 6 583 644 | 10 205 ms | 8672 ms | 1.09 to 1.28 | 4272 ms | 2982 ms |
+| 5439 | 7 516 525 | 12 531 ms | 10 622 ms | 0.76 to 1.49 | 4878 ms | 3519 ms |
+
+The arrays of `tpoint_coords` load first in 33 of the 35 rounds, and the WKB takes 0.63 of the bytes
+of the MF-JSON. Once loaded, the two play alike. The files page reads its trips through
+`tpoint_coords`.
