@@ -6,6 +6,7 @@
   "license": "PostgreSQL",
   "scripts": {
     "data": "node tools/prepare_trips.mjs",
+    "bench:data": "node bench/prepare_ais.mjs",
     "test": "node tools/check_trips.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
