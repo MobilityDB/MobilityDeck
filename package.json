@@ -6,6 +6,9 @@
   "license": "PostgreSQL",
   "scripts": {
     "data": "node tools/prepare_trips.mjs",
+    "bench:data": "node bench/prepare_ais.mjs",
+    "bench:formats": "node --max-old-space-size=12000 bench/prepare_formats.mjs",
+    "bench": "node bench/run.mjs",
     "test": "node tools/check_trips.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -20,6 +23,7 @@
     "meos.js": "https://github.com/MobilityDB/MEOS.js/releases/download/v2.0.0-beta.1/meos.js-2.0.0-beta.1.tgz"
   },
   "devDependencies": {
+    "playwright": "^1.66.1",
     "typescript": "^6.0.2",
     "vite": "^7.0.0"
   },

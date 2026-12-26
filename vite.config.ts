@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
+import { benchData } from './bench/serve';
 
 const page = (name: string) => fileURLToPath(new URL(name, import.meta.url));
 
@@ -13,12 +14,14 @@ const proxy = {
 };
 
 export default defineConfig({
+	plugins: [benchData()],
 	build: {
 		rollupOptions: {
 			input: {
 				files: page('files/index.html'),
 				stream: page('stream/map/index.html'),
 				fleet: page('stream/map/fleet.html'),
+				bench: page('bench/trips.html'),
 			},
 		},
 	},
