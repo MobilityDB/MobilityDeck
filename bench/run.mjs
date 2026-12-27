@@ -1,4 +1,5 @@
-// Run pair (a) of VS4: bench/trips.html fed GeoJSON and typed arrays, for every size and
+// Run a pair of VS4 over bench/trips.html, GeoJSON against typed arrays or, with --formats
+// mfjson,wkb, the MF-JSON parsed against the arrays of tpoint_coords, for every size and
 // run, at the sizes and runs of the bench of MOVE (100, 250, 500, 1000, 2000, 5000 and all
 // trips, 5 runs each, the first 10 frames of a run dropped), each run playing the day
 // for 10 s after its first frame. Vite builds the pages and serves them with the data of
@@ -7,6 +8,7 @@
 // medians of each size and their ratios are printed.
 //
 //   node bench/run.mjs [--sizes 100,250,500,1000,2000,5000,0] [--runs 5] [--seconds 10]
+//                      [--formats geojson,arrays]
 
 import { appendFileSync, existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -18,12 +20,13 @@ const { values: opts } = parseArgs({
 		sizes: { type: 'string', default: '100,250,500,1000,2000,5000,0' },
 		runs: { type: 'string', default: '5' },
 		seconds: { type: 'string', default: '10' },
+		formats: { type: 'string', default: 'geojson,arrays' },
 	},
 });
 const SIZES = opts.sizes.split(',').map(Number);
 const RUNS = Number(opts.runs);
 const SECONDS = Number(opts.seconds);
-const FORMATS = ['geojson', 'arrays'];
+const FORMATS = opts.formats.split(',');
 const FRAME_WARMUP = 10;
 const RESULTS = new URL('./data/results.ndjson', import.meta.url);
 
@@ -127,11 +130,12 @@ try {
 
 const KEYS = ['bytes', 'fetch_ms', 'parse_ms', 'first_frame_ms', 'frame_cpu_ms',
 	'frame_interval_ms'];
-console.log('\nmedians over the runs, geojson / arrays (ratio)');
+const [first, second] = FORMATS;
+console.log(`\nmedians over the runs, ${first} / ${second} (ratio)`);
 console.log(['trips', ...KEYS].join('\t'));
 for (const row of table)
-	console.log([row.geojson.trips, ...KEYS.map(k => {
-		const g = row.geojson[k];
-		const a = row.arrays[k];
+	console.log([row[first].trips, ...KEYS.map(k => {
+		const g = row[first][k];
+		const a = row[second][k];
 		return `${g.toFixed(1)} / ${a.toFixed(1)} (${(g / a).toFixed(2)})`;
 	})].join('\t'));

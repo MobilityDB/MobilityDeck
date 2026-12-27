@@ -9,13 +9,20 @@
  * and the time since the start of the frame before (frame_interval_ms). The result is
  * left in window.BENCH_RESULT for bench/run.mjs.
  *
- *   /bench/trips.html?format=geojson&trips=1000&seconds=60
+ * The formats mfjson and wkb are the trips as an engine answers them, which the page
+ * decodes through meos.js/deckgl: the MF-JSON text parsed, or the WKB read by MEOS, whose
+ * tpoint_coords answers the arrays of every trip. Their parse is that whole decoding; the
+ * start of MEOS comes before the fetch, out of every time.
+ *
+ *   /bench/trips.html?format=geojson&trips=1000&seconds=10
  */
 
 import { Deck, type MapViewState } from '@deck.gl/core';
 import { TripsLayer } from '@deck.gl/geo-layers';
+import { initMeos, TGeomPoint } from 'meos.js';
+import { tgeompointToTrips, type Trip } from 'meos.js/deckgl';
 
-type Format = 'geojson' | 'arrays';
+type Format = 'geojson' | 'arrays' | 'mfjson' | 'wkb';
 
 interface Feature {
 	geometry: { coordinates: [number, number][] };
@@ -68,7 +75,31 @@ const geojsonProps = {
 	getPath: (f: Feature) => f.geometry.coordinates,
 	getTimestamps: (f: Feature) => f.properties.timestamps,
 };
+const tripProps = {
+	getPath: (t: Trip) => t.path as [number, number][],
+	getTimestamps: (t: Trip) => t.timestamps,
+};
 const arraysProps = { _pathType: 'open' as const };
+
+// The trips an engine answered, decoded by meos.js/deckgl on the clock of the bench: the
+// MF-JSON of one trip a line, or the WKB of each trip after its length
+function decodeMfjson(text: string, timeOrigin: number): Trip[] {
+	return text.trimEnd().split('\n').flatMap(line =>
+		tgeompointToTrips({ asMFJSON: () => line }, { timeOrigin, timeUnit: 'seconds' }));
+}
+
+function decodeWkb(buf: ArrayBuffer, timeOrigin: number): Trip[] {
+	const view = new DataView(buf);
+	const trips: Trip[] = [];
+	for (let at = 0; at < buf.byteLength;) {
+		const length = view.getUint32(at, true);
+		const point = TGeomPoint.fromBinary(new Uint8Array(buf, at + 4, length));
+		trips.push(...tgeompointToTrips(point, { timeOrigin, timeUnit: 'seconds' }));
+		point.free();
+		at += 4 + length;
+	}
+	return trips;
+}
 
 // Deck.setProps keeps the layers for the next tick of deck.gl's own loop, which updates
 // them and redraws; the frame function updates them itself, through the layer manager
@@ -80,8 +111,9 @@ function applyLayers(deck: Deck) {
 }
 
 async function main() {
-	if (format !== 'geojson' && format !== 'arrays')
-		throw new Error(`format ${format}: geojson or arrays`);
+	if (!['geojson', 'arrays', 'mfjson', 'wkb'].includes(format))
+		throw new Error(`format ${format}: geojson, arrays, mfjson or wkb`);
+	if (format === 'mfjson' || format === 'wkb') await initMeos();
 	const meta = await (await fetch('/bench/ais.json')).json();
 	const [[w, s], [e, n]] = meta.bounds as [[number, number], [number, number]];
 	const end = meta.timeRange[1] as number;
@@ -89,7 +121,7 @@ async function main() {
 	const fetchStart = performance.now();
 	const res = await fetch(`/bench/ais.${format}?trips=${trips}`);
 	if (!res.ok) throw new Error(`/bench/ais.${format}: HTTP ${res.status}`);
-	let data: Feature[] | Arrays;
+	let data: Feature[] | Arrays | Trip[];
 	let bytes: number;
 	let parseEnd: number;
 	let fetchEnd: number;
@@ -99,6 +131,20 @@ async function main() {
 		fetchEnd = performance.now();
 		bytes = text.length;
 		data = (JSON.parse(text) as { features: Feature[] }).features;
+		parseEnd = performance.now();
+		count = data.length;
+	} else if (format === 'mfjson') {
+		const text = await res.text();
+		fetchEnd = performance.now();
+		bytes = text.length;
+		data = decodeMfjson(text, meta.timeOrigin);
+		parseEnd = performance.now();
+		count = data.length;
+	} else if (format === 'wkb') {
+		const buf = await res.arrayBuffer();
+		fetchEnd = performance.now();
+		bytes = buf.byteLength;
+		data = decodeWkb(buf, meta.timeOrigin);
 		parseEnd = performance.now();
 		count = data.length;
 	} else {
@@ -120,10 +166,12 @@ async function main() {
 		controller: false,
 		layers: [],
 	});
+	const formProps: object = format === 'geojson' ? geojsonProps
+		: format === 'arrays' ? arraysProps : tripProps;
 	const layer = (currentTime: number) => new TripsLayer({
 		id: 'trips',
 		data: data as never,
-		...(format === 'geojson' ? geojsonProps : arraysProps),
+		...formProps,
 		currentTime,
 		trailLength: 600,
 		getColor: [23, 120, 190],
@@ -163,7 +211,9 @@ async function main() {
 		format,
 		trips: count,
 		instants: format === 'arrays' ? (data as Arrays).attributes.getTimestamps.value.length
-			: (data as Feature[]).reduce((a, f) => a + f.properties.timestamps.length, 0),
+			: format === 'geojson'
+				? (data as Feature[]).reduce((a, f) => a + f.properties.timestamps.length, 0)
+				: (data as Trip[]).reduce((a, t) => a + t.timestamps.length, 0),
 		load: {
 			fetch_start_ms: fetchStart,
 			fetch_end_ms: fetchEnd,

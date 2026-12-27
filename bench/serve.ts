@@ -10,6 +10,8 @@
  *                                Float64 longitude and latitude of the K instants,
  *                                Float32 their K timestamps,
  *                                Uint32 the N + 1 start indices of the trips
+ *   /bench/ais.wkb?trips=N       the first N trips, each its length (Uint32) and its WKB
+ *   /bench/ais.mfjson?trips=N    the first N trips, one MF-JSON a line
  *   /bench/ais.json              the time origin and range, the bounds, and the counts
  *
  * Every response states its length, so the page reads the time of its transfer whole.
@@ -64,6 +66,15 @@ async function serveBench(req: IncomingMessage, res: ServerResponse, next: Next)
 		res.write(head);
 		await stream(res, DATA + 'ais.geojson', 0, idx[n - 1]);
 		res.end(tail);
+		return;
+	}
+	if (url.pathname === '/bench/ais.wkb' || url.pathname === '/bench/ais.mfjson') {
+		const name = url.pathname.slice('/bench/'.length);
+		const size = view(Float64Array, `${name}.idx`)[n - 1];
+		res.setHeader('Content-Type', name === 'ais.wkb' ? 'application/octet-stream' : 'text/plain');
+		res.setHeader('Content-Length', size);
+		await stream(res, DATA + name, 0, size);
+		res.end();
 		return;
 	}
 	if (url.pathname === '/bench/ais.arrays') {
