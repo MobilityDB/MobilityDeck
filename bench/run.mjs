@@ -8,7 +8,10 @@
 // medians of each size and their ratios are printed.
 //
 //   node bench/run.mjs [--sizes 100,250,500,1000,2000,5000,0] [--runs 5] [--seconds 10]
-//                      [--formats geojson,arrays] [--set ais]
+//                      [--formats geojson,arrays] [--set ais] [--view all]
+//
+// The formats space,time run bench/tiles.html, the tiles of bench/tiles.sql in the database
+// that the PG* variables of libpq name, over the whole set or, with --view near, a part.
 
 import { appendFileSync, existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -22,12 +25,14 @@ const { values: opts } = parseArgs({
 		seconds: { type: 'string', default: '10' },
 		formats: { type: 'string', default: 'geojson,arrays' },
 		set: { type: 'string', default: 'ais' },
+		view: { type: 'string', default: 'all' },
 	},
 });
 const SIZES = opts.sizes.split(',').map(Number);
 const RUNS = Number(opts.runs);
 const SECONDS = Number(opts.seconds);
 const FORMATS = opts.formats.split(',');
+const PAGE = FORMATS.every(f => f === 'space' || f === 'time') ? 'tiles' : 'trips';
 const FRAME_WARMUP = 10;
 const RESULTS = new URL('./data/results.ndjson', import.meta.url);
 
@@ -47,6 +52,12 @@ function measures(r) {
 		frame_cpu_ms: median(frames.map(f => f.frame_cpu_ms)),
 		frame_interval_ms: median(frames.map(f => f.frame_interval_ms)),
 		frames: r.frames.length,
+		...(PAGE === 'tiles' && {
+			longest_interval_ms: Math.max(...frames.map(f => f.frame_interval_ms)),
+			late_frames: r.late_frames,
+			total_bytes: r.total_bytes,
+			requests: r.requests,
+		}),
 	};
 }
 
@@ -69,7 +80,8 @@ const browser = await chromium.launch({
 async function open(format, size, seconds) {
 	const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 	page.on('pageerror', err => console.error(`[${format} ${size}]`, err));
-	await page.goto(`${origin}/bench/trips.html?set=${opts.set}&format=${format}&trips=${size}&seconds=${seconds}`);
+	await page.goto(`${origin}/bench/${PAGE}.html?set=${opts.set}&format=${format}` +
+		`&trips=${size}&seconds=${seconds}&view=${opts.view}`);
 	await page.waitForFunction(() => window.BENCH_RESULT !== undefined, null,
 		{ timeout: (seconds + 120) * 1000, polling: 1000 });
 	const result = await page.evaluate(() => window.BENCH_RESULT);
@@ -111,7 +123,7 @@ try {
 				const result = await open(format, size, SECONDS);
 				const m = measures(result);
 				appendFileSync(RESULTS, JSON.stringify({
-					run_at: runAt, renderer, set: opts.set, size, format, run,
+					run_at: runAt, renderer, set: opts.set, view: opts.view, size, format, run,
 					trips: result.trips, paths: result.paths,
 					instants: result.instants, payload_bytes: result.load.payload_bytes, ...m,
 				}) + '\n');
@@ -131,7 +143,8 @@ try {
 }
 
 const KEYS = ['bytes', 'fetch_ms', 'parse_ms', 'first_frame_ms', 'frame_cpu_ms',
-	'frame_interval_ms'];
+	'frame_interval_ms', ...(PAGE === 'tiles'
+		? ['longest_interval_ms', 'late_frames', 'total_bytes', 'requests'] : [])];
 const [first, second] = FORMATS;
 console.log(`\nmedians over the runs, ${first} / ${second} (ratio)`);
 console.log(['trips', ...KEYS].join('\t'));

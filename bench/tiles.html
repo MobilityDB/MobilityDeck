@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>MobilityDeck — bench: tiles cut by space, or by space and time</title>
+		<style>
+			html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; background: #fff; }
+			#deck { position: absolute; inset: 0; }
+			#status {
+				position: absolute; top: 12px; left: 12px; z-index: 1;
+				background: rgba(255, 255, 255, 0.9); padding: 6px 10px;
+				border-radius: 6px; font-size: 13px;
+			}
+		</style>
+	</head>
+	<body>
+		<canvas id="deck"></canvas>
+		<div id="status">starting…</div>
+		<script type="module" src="./tiles.ts"></script>
+	</body>
+</html>
