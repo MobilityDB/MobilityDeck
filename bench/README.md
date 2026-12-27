@@ -159,3 +159,50 @@ versions measured precede it.
 The engine is MobilityDB 1.4.0-beta1 on PostgreSQL 18.3 with a GiST index on the trips, one
 connection and `shared_buffers` of 1 GB; the browser runs MEOS.js 2.0.0-beta.1 with the decoder
 stated above.
+
+## Tiles cut by space, or by space and time
+
+The trips in the tiles of a map, as MobilityDB cuts them: by `spaceSplit`, a tile holding its trips
+of the whole day, or by `spaceTimeSplit`, a tile holding two hours of them. The page asks the tiles
+its map shows in WKB, decodes them as above, and draws a `TripsLayer` per tile. It opens at 08:00 and
+plays the 24 hours that follow in 20 s. Cut by space, every tile comes before the first frame. Cut by
+space and time, the tiles of 08:00 to 10:00 come before it, those of the next two hours while a period
+plays, and a period leaves once its trails have faded.
+
+```bash
+psql -v set=ais -v zoom=5 -f bench/tiles.sql       # after bench/engine.sql; -v set=stib -v zoom=12
+npm run bench -- --set ais --formats space,time --runs 3 --seconds 20
+npm run bench -- --set ais --formats space,time --runs 3 --seconds 20 --sizes 0 --view near
+```
+
+Medians of 3 runs of each form, the two taking turns, on the GPU above, the machine running little
+else. The load goes from the list of the tiles to the end of the first frame. *Near* is the map closer
+to a part of the set, the Danish straits or the centre of Brussels.
+
+| Set | Trips | Load, space | Load, space and time | Ratio of a round, lowest to highest | Before the first frame, space | Before the first frame, space and time | Frame interval, space | Frame interval, space and time | Longest interval, space | Longest interval, space and time |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `ais` | 100 | 296 ms | 220 ms | 1.2 to 1.5 | 3.5 MiB | 0.4 MiB | 16.6 ms | 16.7 ms | 42 ms | 81 ms |
+| `ais` | 250 | 519 ms | 239 ms | 2.1 to 2.2 | 8.8 MiB | 1.0 MiB | 17.3 ms | 16.7 ms | 86 ms | 55 ms |
+| `ais` | 500 | 705 ms | 252 ms | 2.7 to 2.9 | 13.0 MiB | 1.5 MiB | 16.9 ms | 16.8 ms | 100 ms | 60 ms |
+| `ais` | 1000 | 1014 ms | 301 ms | 3.2 to 3.5 | 20.1 MiB | 2.4 MiB | 20.2 ms | 16.7 ms | 40 ms | 62 ms |
+| `ais` | 2000 | 2500 ms | 456 ms | 5.3 to 5.5 | 56.3 MiB | 5.9 MiB | 52.3 ms | 17.0 ms | 60 ms | 119 ms |
+| `ais` | 5000 | 7344 ms | 922 ms | 7.9 to 8.4 | 182.1 MiB | 17.0 MiB | 149.5 ms | 27.4 ms | 167 ms | 183 ms |
+| `ais` | 5439 | 8713 ms | 1006 ms | 8.3 to 8.9 | 207.9 MiB | 19.1 MiB | 167.3 ms | 30.1 ms | 186 ms | 208 ms |
+| `stib` | 100 | 251 ms | 233 ms | 0.9 to 1.2 | 0.2 MiB | 0.0 MiB | 16.7 ms | 16.6 ms | 125 ms | 84 ms |
+| `stib` | 250 | 256 ms | 246 ms | 0.9 to 1.2 | 0.5 MiB | 0.1 MiB | 16.7 ms | 16.7 ms | 151 ms | 78 ms |
+| `stib` | 500 | 287 ms | 251 ms | 1.1 to 1.2 | 1.0 MiB | 0.1 MiB | 16.7 ms | 16.6 ms | 44 ms | 91 ms |
+| `stib` | 1000 | 344 ms | 266 ms | 1.2 to 1.4 | 1.9 MiB | 0.2 MiB | 16.7 ms | 16.7 ms | 27 ms | 104 ms |
+| `stib` | 2000 | 433 ms | 285 ms | 1.5 to 1.5 | 3.7 MiB | 0.4 MiB | 16.6 ms | 17.2 ms | 42 ms | 123 ms |
+| `stib` | 5000 | 689 ms | 307 ms | 2.0 to 3.6 | 9.1 MiB | 1.1 MiB | 16.9 ms | 16.8 ms | 31 ms | 114 ms |
+| `stib` | 23 875 | 2343 ms | 554 ms | 4.2 to 4.4 | 44.3 MiB | 5.3 MiB | 34.7 ms | 16.9 ms | 37 ms | 121 ms |
+| `ais`, near | 5439 | 8648 ms | 1038 ms | 8.1 to 10.0 | 207.9 MiB | 19.1 MiB | 143.9 ms | 28.0 ms | 209 ms | 200 ms |
+| `stib`, near | 23 875 | 1844 ms | 431 ms | 4.3 to 4.5 | 29.7 MiB | 3.6 MiB | 24.2 ms | 16.8 ms | 28 ms | 82 ms |
+
+The tiles cut by space and time load first in every round from 500 vehicles and from 100 ships on, by
+more as the trips grow: all ships in 1.0 s against 8.7 s. Their frames follow one another faster where
+the trips are many, since the map holds a few hours of them: 30 ms against 167 ms for all ships, and
+17 ms against 35 ms for all vehicles. They come in more requests, 60 against 6 for the ships and 150
+against 13 for the vehicles, and in 1 to 2 % more bytes over the day, a piece ending at each cut; a
+frame of 0.05 to 0.2 s shows during the playing. No frame waited for its tiles, on a server of the
+same machine. A map near a part of the ships loads as much as the whole, since the tiles of zoom 5
+that it shows hold nearly all of them.

@@ -23,6 +23,7 @@ export default defineConfig({
 				fleet: page('stream/map/fleet.html'),
 				bench: page('bench/trips.html'),
 				period: page('bench/period.html'),
+				tiles: page('bench/tiles.html'),
 			},
 		},
 	},

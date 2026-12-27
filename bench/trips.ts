@@ -22,6 +22,7 @@ import { TripsLayer } from '@deck.gl/geo-layers';
 import { initMeos } from 'meos.js';
 import { tgeompointToTrips, type Trip } from 'meos.js/deckgl';
 import { decodeWkb } from './decode';
+import { play } from './play';
 
 type Format = 'geojson' | 'arrays' | 'mfjson' | 'wkb';
 
@@ -37,11 +38,6 @@ interface Arrays {
 		getPath: { value: Float64Array; size: 2 };
 		getTimestamps: { value: Float32Array; size: 1 };
 	};
-}
-
-interface Frame {
-	frame_cpu_ms: number;
-	frame_interval_ms: number;
 }
 
 declare global {
@@ -91,15 +87,6 @@ const arraysProps = { _pathType: 'open' as const };
 function decodeMfjson(text: string, timeOrigin: number): Trip[] {
 	return text.trimEnd().split('\n').flatMap(line =>
 		tgeompointToTrips({ asMFJSON: () => line }, { timeOrigin, timeUnit: 'seconds' }));
-}
-
-// Deck.setProps keeps the layers for the next tick of deck.gl's own loop, which updates
-// them and redraws; the frame function updates them itself, through the layer manager
-// that tick calls, so its time spans the update and the draw of the frame, as the time
-// of MOVE's player spans its setData. The tick that follows finds nothing to do.
-function applyLayers(deck: Deck) {
-	(deck as unknown as { layerManager: { updateLayers(): void } | null })
-		.layerManager?.updateLayers();
 }
 
 async function main() {
@@ -171,33 +158,7 @@ async function main() {
 		widthMinPixels: 2,
 	});
 
-	const frames: Frame[] = [];
-	let firstFrame: number | null = null;
-	let lastStart: number | null = null;
-	let clock = 0;
-	const speed = end / seconds;            // the whole day in `seconds` of wall clock
-	let last = performance.now();
-
-	await new Promise<void>(resolve => {
-		const frame = (now: number) => {
-			const t0 = performance.now();
-			clock = (clock + ((now - last) / 1000) * speed) % end;
-			last = now;
-			deck.setProps({ layers: [layer(clock)] });
-			applyLayers(deck);
-			deck.redraw('bench');
-			const t1 = performance.now();
-			if (firstFrame === null) firstFrame = t1;
-			frames.push({
-				frame_cpu_ms: t1 - t0,
-				frame_interval_ms: lastStart === null ? t1 - t0 : t0 - lastStart,
-			});
-			lastStart = t0;
-			if ((t1 - firstFrame) / 1000 >= seconds) resolve();
-			else requestAnimationFrame(frame);
-		};
-		requestAnimationFrame(frame);
-	});
+	const { frames, firstFrame } = await play(deck, clock => [layer(clock)], end, seconds);
 
 	window.BENCH_RESULT = {
 		ok: true,
