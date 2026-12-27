@@ -107,3 +107,55 @@ MF-JSON against the arrays of `tpoint_coords`, with the decoder of the section a
 Up to 500 trips the forms load alike. From 1000 trips on, the typed arrays and the arrays of
 `tpoint_coords` load first in every round, by more as the trips grow. Every form plays at 60 frames
 per second at every size.
+
+## A period of the trips, by the browser or by the engine
+
+The trips of a period of two hours, cut to it and simplified (`atTime`, then
+`douglasPeuckerSimplify` with a tolerance of 0.0001 degrees), as a viewer asks for them when its
+user picks a period. The browser computes them with MEOS.js on the trips it holds; the engine,
+MobilityDB, computes them with the same two functions, and the browser fetches the answer in WKB and
+decodes it. Both end with the arrays `TripsLayer` reads, and nothing is drawn.
+
+```bash
+export PGHOST=<host> PGUSER=<user> PGDATABASE=<database>        # a database for the bench
+psql -v set=ais -f bench/engine.sql < bench/data/ais.hexwkb     # the trips in MobilityDB
+npm run bench:period -- --set ais
+```
+
+Medians over the 12 periods of the day and 3 runs of each size, the two ways taking turns at going
+first, after a round that warms them up. *Ratio* is the time of the browser over that of the engine
+for the whole day, the lowest and the highest of the runs. *Held once* is what the browser fetches
+and decodes before its first period.
+
+| Set | Trips | Browser | Engine | Ratio | of it, the query | Answer of the engine | Held once |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `ais` | 100 | 41 ms | 36 ms | 1.03 to 1.07 | 31 ms | 73 KiB | 98 ms, 3.5 MiB |
+| `ais` | 250 | 112 ms | 88 ms | 1.17 to 1.23 | 79 ms | 201 KiB | 242 ms, 8.8 MiB |
+| `ais` | 500 | 161 ms | 143 ms | 1.06 to 1.16 | 125 ms | 285 KiB | 415 ms, 13.0 MiB |
+| `ais` | 1000 | 197 ms | 186 ms | 1.08 to 1.09 | 167 ms | 434 KiB | 463 ms, 20.1 MiB |
+| `ais` | 2000 | 425 ms | 425 ms | 1.11 to 1.22 | 385 ms | 1007 KiB | 1347 ms, 56.3 MiB |
+| `ais` | 5000 | 1467 ms | 1297 ms | 1.12 to 1.18 | 1166 ms | 3728 KiB | 3525 ms, 182.2 MiB |
+| `ais` | 5439 | 1667 ms | 1494 ms | 1.10 to 1.14 | 1351 ms | 4401 KiB | 3334 ms, 208.0 MiB |
+| `stib` | 100 | 1.8 ms | 5.8 ms | 0.36 to 0.36 | 2.5 ms | 13 KiB | 19 ms, 0.2 MiB |
+| `stib` | 250 | 3.2 ms | 7.6 ms | 0.49 to 0.53 | 4.2 ms | 33 KiB | 25 ms, 0.4 MiB |
+| `stib` | 500 | 8.3 ms | 13 ms | 0.67 to 0.69 | 7.8 ms | 79 KiB | 39 ms, 0.9 MiB |
+| `stib` | 1000 | 14 ms | 19 ms | 0.69 to 0.73 | 13 ms | 150 KiB | 65 ms, 1.8 MiB |
+| `stib` | 2000 | 30 ms | 37 ms | 0.75 to 0.77 | 26 ms | 323 KiB | 98 ms, 3.5 MiB |
+| `stib` | 5000 | 72 ms | 92 ms | 0.79 to 0.81 | 62 ms | 782 KiB | 227 ms, 8.7 MiB |
+| `stib` | 23 875 | 422 ms | 422 ms | 1.00 to 1.01 | 224 ms | 3845 KiB | 841 ms, 42.3 MiB |
+
+The engine answers the ships first, by 3 to 23 % over a day; the browser answers up to 5000 vehicles
+first, and the two take as long on all of them. The browser's way holds the main thread for its whole
+time, so the map stands still meanwhile, 1.7 s for all ships; the engine's way holds it for the
+decoding alone, 0.11 s. The browser and the engine run on one machine, so the times hold no delay of
+a network: over one, the engine's way adds the transfer of each answer, and the browser's way that of
+the whole trips, once.
+
+The two ways answer the same instants at the same coordinates, bit for bit, but for one path of the
+45 016 of the ships: two of its instants stand equally far from the line within the rounding of the
+distances, and each way keeps another one. MobilityDB #4190 decides these distances exactly; both
+versions measured precede it.
+
+The engine is MobilityDB 1.4.0-beta1 on PostgreSQL 18.3 with a GiST index on the trips, one
+connection and `shared_buffers` of 1 GB; the browser runs MEOS.js 2.0.0-beta.1 with the decoder
+stated above.

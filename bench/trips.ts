@@ -19,8 +19,9 @@
 
 import { Deck, type MapViewState } from '@deck.gl/core';
 import { TripsLayer } from '@deck.gl/geo-layers';
-import { initMeos, TGeomPoint } from 'meos.js';
+import { initMeos } from 'meos.js';
 import { tgeompointToTrips, type Trip } from 'meos.js/deckgl';
+import { decodeWkb } from './decode';
 
 type Format = 'geojson' | 'arrays' | 'mfjson' | 'wkb';
 
@@ -86,23 +87,10 @@ const tripProps = {
 const arraysProps = { _pathType: 'open' as const };
 
 // The trips an engine answered, decoded by meos.js/deckgl on the clock of the bench: the
-// MF-JSON of one trip a line, or the WKB of each trip after its length
+// MF-JSON of one trip a line; bench/decode.ts decodes their WKB
 function decodeMfjson(text: string, timeOrigin: number): Trip[] {
 	return text.trimEnd().split('\n').flatMap(line =>
 		tgeompointToTrips({ asMFJSON: () => line }, { timeOrigin, timeUnit: 'seconds' }));
-}
-
-function decodeWkb(buf: ArrayBuffer, timeOrigin: number): Trip[] {
-	const view = new DataView(buf);
-	const trips: Trip[] = [];
-	for (let at = 0; at < buf.byteLength;) {
-		const length = view.getUint32(at, true);
-		const point = TGeomPoint.fromBinary(new Uint8Array(buf, at + 4, length));
-		trips.push(...tgeompointToTrips(point, { timeOrigin, timeUnit: 'seconds' }));
-		point.free();
-		at += 4 + length;
-	}
-	return trips;
 }
 
 // Deck.setProps keeps the layers for the next tick of deck.gl's own loop, which updates
