@@ -1,16 +1,25 @@
 # Frame and load times
 
-The bench measures how fast deck.gl loads and plays the same trips in different forms: the ships
-of one day of the MobilityDB workshop (Danish Maritime Authority, 1 June 2023), 5439 trips and
-7 516 525 instants.
+The bench measures how fast deck.gl loads and plays the same trips in different forms, over two sets
+of trips of the MobilityDB workshop:
+
+- `ais`, the ships of one day (Danish Maritime Authority, 1 June 2023): 5439 trips and 7 516 525
+  instants, few trips of many instants;
+- `stib`, the bus, tram and metro runs of one day in Brussels (STIB-MIVB, 16 November 2026, collected
+  by [MobilityTwin.Brussels](https://mobilitytwin.brussels), doi 10.1145/3589132.3625634): 23 875
+  trips and 1 513 338 instants, many trips of few instants, some with gaps. The STIB chapter of the
+  workshop names the file of the day.
 
 ```bash
-npm run bench:data       # the trips, from the AIS file of the day
-npm run bench:formats    # the forms the pages read
-npm run bench            # every size, 5 runs of each form
+npm run bench:data -- <the AIS file of the day>            # the trips of ais
+node bench/prepare_stib.mjs <stib_2026-11-16.parquet>      # the trips of stib
+npm run bench:formats -- ais                               # the forms the pages read
+npm run bench -- --set ais                                 # every size, 5 runs of each form
 ```
 
 Under WSL the browser needs an X display (`DISPLAY`) to draw on the GPU; `bench/run.mjs` states it.
+
+The tables of the first two sections are those of the ships; the vehicles follow.
 
 ## GeoJSON against typed arrays
 
@@ -61,3 +70,40 @@ arrays slower than these figures.
 The arrays of `tpoint_coords` load first in 33 of the 35 rounds, and the WKB takes 0.63 of the bytes
 of the MF-JSON. Once loaded, the two play alike. The files page reads its trips through
 `tpoint_coords`.
+
+## The vehicles of Brussels
+
+The same two comparisons over `stib`, on the same GPU, the machine running little else.
+
+```bash
+npm run bench -- --set stib
+npm run bench -- --set stib --formats mfjson,wkb
+```
+
+GeoJSON against typed arrays:
+
+| Trips | Instants | Load, GeoJSON | Load, arrays | Ratio of a round, lowest to highest |
+|---:|---:|---:|---:|---:|
+| 100 | 6625 | 153 ms | 163 ms | 0.82 to 1.04 |
+| 250 | 15 942 | 177 ms | 173 ms | 0.91 to 1.11 |
+| 500 | 32 874 | 184 ms | 183 ms | 0.97 to 1.08 |
+| 1000 | 63 287 | 219 ms | 189 ms | 1.11 to 1.71 |
+| 2000 | 125 168 | 264 ms | 204 ms | 1.24 to 1.35 |
+| 5000 | 310 341 | 393 ms | 225 ms | 1.60 to 1.78 |
+| 23 875 | 1 513 338 | 1312 ms | 385 ms | 3.06 to 3.55 |
+
+MF-JSON against the arrays of `tpoint_coords`, with the decoder of the section above:
+
+| Trips | Instants | Load, MF-JSON | Load, `tpoint_coords` | Ratio of a round, lowest to highest |
+|---:|---:|---:|---:|---:|
+| 100 | 6625 | 134 ms | 138 ms | 0.89 to 1.00 |
+| 250 | 15 942 | 146 ms | 144 ms | 0.96 to 1.06 |
+| 500 | 32 874 | 161 ms | 160 ms | 0.98 to 1.01 |
+| 1000 | 63 287 | 206 ms | 190 ms | 1.06 to 1.12 |
+| 2000 | 125 168 | 288 ms | 246 ms | 1.13 to 1.18 |
+| 5000 | 310 341 | 544 ms | 422 ms | 1.21 to 1.30 |
+| 23 875 | 1 513 338 | 2150 ms | 1630 ms | 1.14 to 1.40 |
+
+Up to 500 trips the forms load alike. From 1000 trips on, the typed arrays and the arrays of
+`tpoint_coords` load first in every round, by more as the trips grow. Every form plays at 60 frames
+per second at every size.

@@ -1,4 +1,4 @@
-// Run a pair of VS4 over bench/trips.html, GeoJSON against typed arrays or, with --formats
+// Run a pair of VS4 over bench/trips.html on a set of trips (--set ais or stib), GeoJSON against typed arrays or, with --formats
 // mfjson,wkb, the MF-JSON parsed against the arrays of tpoint_coords, for every size and
 // run, at the sizes and runs of the bench of MOVE (100, 250, 500, 1000, 2000, 5000 and all
 // trips, 5 runs each, the first 10 frames of a run dropped), each run playing the day
@@ -8,7 +8,7 @@
 // medians of each size and their ratios are printed.
 //
 //   node bench/run.mjs [--sizes 100,250,500,1000,2000,5000,0] [--runs 5] [--seconds 10]
-//                      [--formats geojson,arrays]
+//                      [--formats geojson,arrays] [--set ais]
 
 import { appendFileSync, existsSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -21,6 +21,7 @@ const { values: opts } = parseArgs({
 		runs: { type: 'string', default: '5' },
 		seconds: { type: 'string', default: '10' },
 		formats: { type: 'string', default: 'geojson,arrays' },
+		set: { type: 'string', default: 'ais' },
 	},
 });
 const SIZES = opts.sizes.split(',').map(Number);
@@ -68,7 +69,7 @@ const browser = await chromium.launch({
 async function open(format, size, seconds) {
 	const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 	page.on('pageerror', err => console.error(`[${format} ${size}]`, err));
-	await page.goto(`${origin}/bench/trips.html?format=${format}&trips=${size}&seconds=${seconds}`);
+	await page.goto(`${origin}/bench/trips.html?set=${opts.set}&format=${format}&trips=${size}&seconds=${seconds}`);
 	await page.waitForFunction(() => window.BENCH_RESULT !== undefined, null,
 		{ timeout: (seconds + 120) * 1000, polling: 1000 });
 	const result = await page.evaluate(() => window.BENCH_RESULT);
@@ -110,7 +111,8 @@ try {
 				const result = await open(format, size, SECONDS);
 				const m = measures(result);
 				appendFileSync(RESULTS, JSON.stringify({
-					run_at: runAt, renderer, size, format, run, trips: result.trips,
+					run_at: runAt, renderer, set: opts.set, size, format, run,
+					trips: result.trips, paths: result.paths,
 					instants: result.instants, payload_bytes: result.load.payload_bytes, ...m,
 				}) + '\n');
 				console.log(`${format} ${size || 'all'} run ${run}: ${JSON.stringify(m)}`);

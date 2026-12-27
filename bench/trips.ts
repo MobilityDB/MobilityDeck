@@ -1,7 +1,7 @@
 /**
  * Bench of pair (a) of VS4: TripsLayer fed GeoJSON against TripsLayer fed typed arrays,
- * on the AIS trips that bench/serve.ts serves. The page reads the first `trips` trips
- * (all when 0) in the `format` asked (geojson or arrays), draws them on a deck.gl canvas
+ * on a set of trips that bench/serve.ts serves, ais or stib. The page reads the first
+ * `trips` trips of the `set` (all when 0) in the `format` asked (geojson or arrays), draws them on a deck.gl canvas
  * with no basemap, so no tile enters the times, and plays the day for `seconds` seconds
  * of wall clock after its first frame, so a form slow to its first frame has as many. It measures as the bench of MOVE measures its player: the fetch, the
  * parse into what the layer reads, the end of the first frame, and for every frame the
@@ -14,7 +14,7 @@
  * tpoint_coords answers the arrays of every trip. Their parse is that whole decoding; the
  * start of MEOS comes before the fetch, out of every time.
  *
- *   /bench/trips.html?format=geojson&trips=1000&seconds=10
+ *   /bench/trips.html?set=ais&format=geojson&trips=1000&seconds=10
  */
 
 import { Deck, type MapViewState } from '@deck.gl/core';
@@ -48,14 +48,18 @@ declare global {
 }
 
 const params = new URLSearchParams(location.search);
+const set = params.get('set') ?? 'ais';
 const format = (params.get('format') ?? 'geojson') as Format;
 const trips = Number(params.get('trips') ?? 0);
 const seconds = Number(params.get('seconds') ?? 60);
 const statusEl = document.getElementById('status')!;
 
-// The typed arrays of /bench/ais.arrays, as bench/serve.ts lays them out
+// The zoom that shows the whole of a set in the page
+const ZOOM: Record<string, number> = { ais: 4.5, stib: 11 };
+
+// The typed arrays of /bench/<set>.arrays, as bench/serve.ts lays them out
 function readArrays(buf: ArrayBuffer): Arrays {
-	const [n, k] = new Uint32Array(buf, 0, 2);
+	const [n, k] = new Uint32Array(buf, 0, 2); // the paths and their instants
 	const path = new Float64Array(buf, 16, 2 * k);
 	const time = new Float32Array(buf, 16 + 16 * k, k);
 	const startIndices = new Uint32Array(buf, 16 + 20 * k, n + 1);
@@ -113,14 +117,15 @@ function applyLayers(deck: Deck) {
 async function main() {
 	if (!['geojson', 'arrays', 'mfjson', 'wkb'].includes(format))
 		throw new Error(`format ${format}: geojson, arrays, mfjson or wkb`);
+	if (!(set in ZOOM)) throw new Error(`set ${set}: ais or stib`);
 	if (format === 'mfjson' || format === 'wkb') await initMeos();
-	const meta = await (await fetch('/bench/ais.json')).json();
+	const meta = await (await fetch(`/bench/${set}.json`)).json();
 	const [[w, s], [e, n]] = meta.bounds as [[number, number], [number, number]];
 	const end = meta.timeRange[1] as number;
 
 	const fetchStart = performance.now();
-	const res = await fetch(`/bench/ais.${format}?trips=${trips}`);
-	if (!res.ok) throw new Error(`/bench/ais.${format}: HTTP ${res.status}`);
+	const res = await fetch(`/bench/${set}.${format}?trips=${trips}`);
+	if (!res.ok) throw new Error(`/bench/${set}.${format}: HTTP ${res.status}`);
 	let data: Feature[] | Arrays | Trip[];
 	let bytes: number;
 	let parseEnd: number;
@@ -155,10 +160,10 @@ async function main() {
 		parseEnd = performance.now();
 		count = data.length;
 	}
-	statusEl.textContent = `${format}: ${count} trips, ${bytes} bytes`;
+	statusEl.textContent = `${set} ${format}: ${count} paths, ${bytes} bytes`;
 
 	const viewState: MapViewState = {
-		longitude: (w + e) / 2, latitude: (s + n) / 2, zoom: 4.5, pitch: 0, bearing: 0,
+		longitude: (w + e) / 2, latitude: (s + n) / 2, zoom: ZOOM[set], pitch: 0, bearing: 0,
 	};
 	const deck = new Deck({
 		canvas: 'deck',
@@ -208,8 +213,10 @@ async function main() {
 
 	window.BENCH_RESULT = {
 		ok: true,
+		set,
 		format,
-		trips: count,
+		trips: trips > 0 ? Math.min(trips, meta.trips) : meta.trips,
+		paths: count,
 		instants: format === 'arrays' ? (data as Arrays).attributes.getTimestamps.value.length
 			: format === 'geojson'
 				? (data as Feature[]).reduce((a, f) => a + f.properties.timestamps.length, 0)
@@ -224,7 +231,7 @@ async function main() {
 		frames,
 	};
 	deck.finalize();
-	statusEl.textContent = `${format}: ${count} trips, ${frames.length} frames, done`;
+	statusEl.textContent = `${set} ${format}: ${count} paths, ${frames.length} frames, done`;
 }
 
 main().catch(err => {
