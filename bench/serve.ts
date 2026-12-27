@@ -14,6 +14,10 @@
  *                                  Uint32 the P + 1 start indices of the paths
  *   /bench/<set>.wkb?trips=N       the first N trips, each its length (Uint32) and its WKB
  *   /bench/<set>.mfjson?trips=N    the first N trips, one MF-JSON a line
+ *   /bench/<set>.period?trips=N&from=T&to=T&tolerance=D
+ *                                  the first N trips restricted to the period from T to T
+ *                                  and simplified by MobilityDB, laid out as .wkb;
+ *                                  X-Query-Ms states the time of the query
  *   /bench/<set>.json              the time origin and range, the bounds, and the counts
  *
  * Every response states its length, so the page reads the time of its transfer whole.
@@ -22,6 +26,7 @@
 import { createReadStream, readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
+import pg from 'pg';
 import type { Connect, Plugin } from 'vite';
 
 const DATA = fileURLToPath(new URL('./data/', import.meta.url));
@@ -46,9 +51,35 @@ function stream(res: ServerResponse, path: string, start: number, end: number): 
 	});
 }
 
+// The database bench/engine.sql fills, named by the PG* variables of libpq; the pages of
+// the other pairs never open it
+let pool: pg.Pool | undefined;
+
+async function servePeriod(set: string, n: number, ask: URLSearchParams, res: ServerResponse) {
+	pool ??= new pg.Pool({ max: 1 });
+	const start = performance.now();
+	const { rows } = await pool.query<{ wkb: Buffer | null }>(
+		`SELECT asBinary(douglasPeuckerSimplify(atTime(trip, $2::tstzspan), $3)) AS wkb
+		 FROM trips_${set}
+		 WHERE trip && $2::tstzspan AND id <= $1
+		 ORDER BY id`,
+		[n, `[${ask.get('from')}, ${ask.get('to')}]`, Number(ask.get('tolerance'))]);
+	res.setHeader('X-Query-Ms', performance.now() - start);
+	// A trip whose gap spans the period answers NULL
+	const body = Buffer.concat(rows.flatMap(({ wkb }) => {
+		if (!wkb) return [];
+		const length = Buffer.alloc(4);
+		length.writeUInt32LE(wkb.length);
+		return [length, wkb];
+	}));
+	res.setHeader('Content-Type', 'application/octet-stream');
+	res.setHeader('Content-Length', body.length);
+	res.end(body);
+}
+
 async function serveBench(req: IncomingMessage, res: ServerResponse, next: Next) {
 	const url = new URL(req.url ?? '/', 'http://localhost');
-	const asks = /^\/bench\/(ais|stib)\.(json|geojson|arrays|wkb|mfjson)$/.exec(url.pathname);
+	const asks = /^\/bench\/(ais|stib)\.(json|geojson|arrays|wkb|mfjson|period)$/.exec(url.pathname);
 	if (!asks) return next();
 	const [, set, form] = asks;
 	const meta = JSON.parse(readFileSync(`${DATA}${set}.json`, 'utf8'));
@@ -61,6 +92,7 @@ async function serveBench(req: IncomingMessage, res: ServerResponse, next: Next)
 		res.end(JSON.stringify(meta));
 		return;
 	}
+	if (form === 'period') return servePeriod(set, n, url.searchParams, res);
 	if (form === 'geojson') {
 		const idx = view(Float64Array, `${set}.geojson.idx`);
 		const head = '{"type":"FeatureCollection","features":[\n';
