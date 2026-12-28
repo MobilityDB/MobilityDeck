@@ -26,6 +26,33 @@ npm run dev     # then open /files/
 `npm run data` reads the trips of the MobilityDB commit it names; give it the path or URL of
 another `berlinmod_trips.csv` to draw that one.
 
+## Trips from vector tiles
+
+`mvt/` draws the same trips from the vector tiles MobilityDB cuts, so a map loads the trips of the
+area it shows and of the hours its clock is in, whatever their number. `mvt/trips.sql` loads the
+trips and creates `trips_mvt`, a function that [pg_tileserv](https://github.com/CrunchyData/pg_tileserv)
+publishes: a tile of one area and one period, cut by `atTime` and `asMVTGeom` and encoded by
+`ST_AsMVT`. The page asks the hour its clock is in and the next one, and drops an hour once its
+trails have faded.
+
+It needs MobilityDB 1.4 (its master) and pg_tileserv.
+
+```bash
+npm run data                                         # the trips, as above
+createdb mvt
+psql -d mvt -f mvt/trips.sql < files/data/trips.hexwkb
+DATABASE_URL="host=localhost dbname=mvt" pg_tileserv
+npm run dev                                          # then open /mvt/
+```
+
+`VITE_TILESERV` names a pg_tileserv other than `http://localhost:7800`. To draw other trips, give
+`mvt/trips.sql` their file and set the bounds and the days at the top of `mvt/main.ts`.
+
+A tile keeps the path of a trip to its own resolution and the time of each vertex it keeps, in whole
+seconds. `asMVTGeom` simplifies a trip by the shape of its path, not in step with its time, so between two
+vertices a vehicle moves at one speed, even where it stopped on a straight street; `files/` draws
+every instant.
+
 ## A Flink stream
 
 `stream/` draws moving objects as a Flink job computes them: positions arrive over MQTT and Kafka,
