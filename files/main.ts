@@ -1,7 +1,7 @@
 /**
  * Trips from a file: every trip is a temporal point read by MEOS.js from its
- * hex WKB (files/data/trips.hexwkb, written by tools/prepare_trips.mjs), turned
- * by meos.js/deckgl into the paths and timestamps of TripsLayer on one shared
+ * hex WKB (files/data/trips.hexwkb, written by tools/prepare_trips.mjs) through
+ * files/trips.ts, turned by meos.js/deckgl into the paths and timestamps of TripsLayer on one shared
  * clock, and drawn over MapLibre. The page keeps no temporal logic of its own:
  * it only moves the clock.
  */
@@ -9,9 +9,10 @@
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { MapboxOverlay } from '@deck.gl/mapbox';
-import { initMeos, TGeomPoint } from 'meos.js';
+import { initMeos } from 'meos.js';
 import { tgeompointsToTrips, type TripCollection } from 'meos.js/deckgl';
 import { tripsLayer } from 'meos.js/deckgl/layer';
+import { pointFromHexWKB } from './trips';
 
 const DATA_URL = new URL('./data/trips.hexwkb', import.meta.url).href;
 const MAP_STYLE = 'https://basemaps.cartocdn.com/gl/positron-nolabels-gl-style/style.json';
@@ -28,7 +29,7 @@ async function loadTrips(): Promise<TripCollection> {
 	if (!res.ok)
 		throw new Error(`${DATA_URL}: HTTP ${res.status}; run "npm run data" first`);
 	const lines = (await res.text()).trim().split('\n');
-	const points = lines.map(hex => TGeomPoint.fromHexWKB(hex));
+	const points = lines.map(pointFromHexWKB);
 	return tgeompointsToTrips(points, { timeUnit: 'seconds' });
 }
 
