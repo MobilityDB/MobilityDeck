@@ -10,7 +10,7 @@
     "bench:formats": "node --max-old-space-size=12000 bench/prepare_formats.mjs",
     "bench": "node bench/run.mjs",
     "bench:period": "node bench/period.mjs",
-    "test": "node tools/check_trips.mjs",
+    "test": "node tools/check_trips.mjs && node tools/check_tiles.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"

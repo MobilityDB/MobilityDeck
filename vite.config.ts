@@ -19,6 +19,7 @@ export default defineConfig({
 		rollupOptions: {
 			input: {
 				files: page('files/index.html'),
+				mvt: page('mvt/index.html'),
 				stream: page('stream/map/index.html'),
 				fleet: page('stream/map/fleet.html'),
 				bench: page('bench/trips.html'),
