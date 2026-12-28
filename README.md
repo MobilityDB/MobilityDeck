@@ -26,6 +26,11 @@ npm run dev     # then open /files/
 `npm run data` reads the trips of the MobilityDB commit it names; give it the path or URL of
 another `berlinmod_trips.csv` to draw that one.
 
+To draw values of your own, write them one per line to `files/data/trips.hexwkb` as
+`asHexEWKB` gives them, with their SRID. A `tgeompoint` and a `tgeogpoint` are drawn as they are, a
+`tcbuffer` by its center. A `tnpoint` holds a position on a road network that the page does not
+have, so convert it in the database, `asHexEWKB(trip::tgeompoint)`.
+
 ## Trips from vector tiles
 
 `mvt/` draws the same trips from the vector tiles MobilityDB cuts, so a map loads the trips of the
