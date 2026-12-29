@@ -5,12 +5,13 @@
   "description": "The deck.gl viewer of the MobilityDB ecosystem: moving objects drawn over MapLibre, their temporal values read and computed by MEOS.js in the browser.",
   "license": "PostgreSQL",
   "scripts": {
+    "meosjs": "tools/build_meosjs.sh",
     "data": "node tools/prepare_trips.mjs",
     "bench:data": "node bench/prepare_ais.mjs",
     "bench:formats": "node --max-old-space-size=12000 bench/prepare_formats.mjs",
     "bench": "node bench/run.mjs",
     "bench:period": "node bench/period.mjs",
-    "test": "node tools/check_trips.mjs && node tools/check_tiles.mjs",
+    "test": "node tools/check_trips.mjs && node tools/check_tiles.mjs && node tools/check_shapes.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
@@ -21,7 +22,7 @@
     "@deck.gl/layers": "^9.3.3",
     "@deck.gl/mapbox": "^9.3.3",
     "maplibre-gl": "^5.0.0",
-    "meos.js": "https://github.com/MobilityDB/MEOS.js/releases/download/v2.0.0-beta.1/meos.js-2.0.0-beta.1.tgz"
+    "meos.js": "file:vendor/meos.js"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",

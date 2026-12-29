@@ -21,6 +21,18 @@ jobs:
           node-version: 24
           cache: npm
 
+      # The build of MEOS.js takes minutes and is a function of the script, which names its commit
+      - name: Restore MEOS.js
+        id: meosjs
+        uses: actions/cache@v6
+        with:
+          path: vendor/meos.js
+          key: meosjs-${{ hashFiles('tools/build_meosjs.sh') }}
+
+      - name: Build MEOS.js
+        if: steps.meosjs.outputs.cache-hit != 'true'
+        run: npm run meosjs
+
       - run: npm ci
 
       - name: Prepare the trips

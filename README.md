@@ -14,9 +14,12 @@ and `meos.js/deckgl` turns the trips into the paths and timestamps of `TripsLaye
 clock, so the page holds no temporal logic of its own.
 
 It needs Node 22 or later and a browser with WebAssembly Memory64 (Chrome or Chromium 133 or
-later, or a recent Firefox).
+later, or a recent Firefox). The pages use a MEOS.js newer than its last release, which
+`npm run meosjs` builds with Docker into `vendor/meos.js`, once for each commit
+`tools/build_meosjs.sh` names.
 
 ```bash
+npm run meosjs  # vendor/meos.js, some minutes the first time
 npm install
 npm run data    # files/data/trips.hexwkb, the trips transformed once to longitude and latitude
 npm test        # the trips read and turned into TripsLayer data in Node
@@ -58,6 +61,18 @@ seconds. `asMVTGeom` simplifies a trip in step with its time, so a vehicle keeps
 stops; a tile cannot repeat a vertex, so a stop ends one line and the next line starts when the
 vehicle moves on. With its argument `syncdist` false, `asMVTGeom` simplifies the shape of the path
 alone, which gives a map that shows no time fewer vertices. `files/` draws every instant.
+
+## The shapes of a trip
+
+`shapes/` draws the types beyond points along one trip: a `tcbuffer` as the circle the vehicle
+reaches in five seconds at its speed, a `trgeometry` as the outline of the vehicle turned along its
+path, a `th3index` as the H3 cell it is in, and a `tfloat`, its speed, as a chart whose cursor
+follows the clock. MEOS.js derives the four values from the trip in the browser
+(`shapes/values.ts`); at each frame `shapesAt` of `meos.js/deckgl` answers their shapes, each
+computed by MEOS, and `shapesLayer` draws them. A vehicle at rest has no direction, so only its cell
+and its trail are drawn.
+
+It reads the same trips as `files/`: `npm run data`, then `npm run dev` and open `/shapes/`.
 
 ## A Flink stream
 

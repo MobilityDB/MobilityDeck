@@ -20,6 +20,7 @@ export default defineConfig({
 			input: {
 				files: page('files/index.html'),
 				mvt: page('mvt/index.html'),
+				shapes: page('shapes/index.html'),
 				stream: page('stream/map/index.html'),
 				fleet: page('stream/map/fleet.html'),
 				bench: page('bench/trips.html'),
