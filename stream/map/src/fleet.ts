@@ -23,8 +23,9 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { MapboxOverlay } from '@deck.gl/mapbox';
 import { ScatterplotLayer, PathLayer } from '@deck.gl/layers';
-import { initMeos, TGeomPoint, TPoint, TSequenceSet } from 'meos.js';
+import { initMeos, type TGeomPoint } from 'meos.js';
 import { positionAt } from 'meos.js/viewer';
+import { sequences, toTstz, trajectory, type Fix, type Seq } from './sequences';
 
 const statusEl = document.getElementById('status')!;
 const countEl = document.getElementById('count')!;
@@ -63,17 +64,11 @@ const LAG_MS = Math.max(SAMPLE, 60) * 1000;
 const REBUILD_MS = 1000;
 const TRAILS_MS = 5000;
 
-const EPOCH_2000_MS = Date.UTC(2000, 0, 1);
-const toTstz = (ms: number): bigint => BigInt(Math.round((ms - EPOCH_2000_MS) * 1000)); // MEOS µs since 2000
 const fmtClock = (ms: number): string =>
 	new Date(ms).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
 const fmtShort = (ms: number): string =>
 	new Date(ms).toISOString().slice(5, 16).replace('T', ' ');
 
-// a position of a ship, with the number of its sequence
-interface Fix { ms: number; xy: [number, number]; seq: number; }
-// the positions of one sequence of a ship, in timestamp order
-interface Seq { ms: number[]; path: [number, number][]; }
 interface Ship {
 	id: number; fixes: Map<number, Fix>; seqs: Seq[];
 	traj: TGeomPoint | null; col: [number, number, number]; dirty: boolean;
@@ -155,33 +150,6 @@ function drawChart(clockMs: number, tminMs: number, tmaxMs: number): void {
 		ctx.fillStyle = `rgb(${s.color[0]},${s.color[1]},${s.color[2]})`;
 		ctx.fillRect(lx, 8, 9, 9); lx += 13;
 		ctx.fillText(s.type, lx, 13); lx += ctx.measureText(s.type).width + 14;
-	}
-}
-
-// the sequences of a ship: its positions in timestamp order, a new sequence
-// wherever the number of the sequence changes
-function sequences(ship: Ship): Seq[] {
-	const out: Seq[] = [];
-	let no = NaN;
-	for (const f of [...ship.fixes.values()].sort((a, b) => a.ms - b.ms)) {
-		if (f.seq !== no) { out.push({ ms: [], path: [] }); no = f.seq; }
-		out[out.length - 1].ms.push(f.ms);
-		out[out.length - 1].path.push(f.xy);
-	}
-	return out;
-}
-
-// a ship's trajectory, built by MEOS.js from the coordinates of its positions
-// (tpointseq_make_coords): one sequence per sequence of the stream, a sequence
-// set when there are several
-function trajectory(ship: Ship): TGeomPoint {
-	const seqs = ship.seqs.map(s => TPoint.makeCoords(s.path.map(p => p[0]), s.path.map(p => p[1]), [],
-		s.ms.map(toTstz), 4326, false, true, true, 'linear', false));
-	if (seqs.length === 1) return seqs[0] as TGeomPoint;
-	try {
-		return TSequenceSet.make(seqs, true) as TGeomPoint;
-	} finally {
-		for (const s of seqs) s.free();
 	}
 }
 
@@ -330,9 +298,9 @@ async function main(): Promise<void> {
 			if (!ship.dirty) continue;
 			ship.dirty = false;
 			trailsStale = true;
-			ship.seqs = sequences(ship);
+			ship.seqs = sequences(ship.fixes.values());
 			try {
-				const traj = trajectory(ship);
+				const traj = trajectory(ship.seqs);
 				ship.traj?.free();
 				ship.traj = traj;
 			} catch { /* keep the last trajectory built */ }
