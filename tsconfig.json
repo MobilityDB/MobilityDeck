@@ -9,5 +9,5 @@
     "skipLibCheck": true,
     "types": ["vite/client"]
   },
-  "include": ["files", "mvt", "stream/map/src", "bench", "vite.config.ts"]
+  "include": ["files", "mvt", "shapes", "stream/map/src", "bench", "vite.config.ts"]
 }

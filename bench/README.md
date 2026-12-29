@@ -53,8 +53,8 @@ npm run bench -- --formats mfjson,wkb
 ```
 
 The measures are those of the section above, on the same GPU, the machine running little else. The
-decoder is `meos.js/deckgl` of MEOS.js main at `7533d91c`, over the MEOS.js 2.0.0-beta.1 that
-`package.json` names. The decoder of that release calls MEOS once per timestamp, which makes the
+decoder is `meos.js/deckgl` of MEOS.js main at `7533d91c`, over the module of MEOS.js
+2.0.0-beta.1. The decoder of that release calls MEOS once per timestamp, which makes the
 arrays slower than these figures.
 
 | Trips | Instants | Load, MF-JSON | Load, `tpoint_coords` | Ratio of a round, lowest to highest | Decoding, MF-JSON | Decoding, `tpoint_coords` |
