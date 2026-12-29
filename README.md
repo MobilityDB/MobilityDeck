@@ -54,9 +54,10 @@ npm run dev                                          # then open /mvt/
 `mvt/trips.sql` their file and set the bounds and the days at the top of `mvt/main.ts`.
 
 A tile keeps the path of a trip to its own resolution and the time of each vertex it keeps, in whole
-seconds. `asMVTGeom` simplifies a trip by the shape of its path, not in step with its time, so between two
-vertices a vehicle moves at one speed, even where it stopped on a straight street; `files/` draws
-every instant.
+seconds. `asMVTGeom` simplifies a trip in step with its time, so a vehicle keeps its speeds and its
+stops; a tile cannot repeat a vertex, so a stop ends one line and the next line starts when the
+vehicle moves on. With its argument `syncdist` false, `asMVTGeom` simplifies the shape of the path
+alone, which gives a map that shows no time fewer vertices. `files/` draws every instant.
 
 ## A Flink stream
 
