@@ -86,3 +86,16 @@ states how to run each part.
 streams: one moving feature (`/stream/map/index.html`) or a fleet of ships (`/stream/map/fleet.html`),
 each position computed by MEOS.js at the clock from the vertices the stream delivers. `npm run dev`
 proxies the requests of the pages to MobilityAPI at `http://localhost:8088`, or at `MFAPI_ORIGIN`.
+
+## Stored and live trips on one clock
+
+`live/` draws the trips a collection of MobilityAPI stores and the trips a continuous query streams,
+on one clock: the slider passes from the stored trips to the live ones and steps over the time neither
+holds. MEOS.js holds both as temporal points, reads the stored ones in the coordinate system of the
+collection and transforms them to longitude and latitude. The clock stops at the watermark, the time up
+to which the stream is complete, and goes on as the watermark does. A ship without a position at the
+clock, inside a gap of its track or past its last position, is drawn hollow at the last one received.
+
+`npm run dev`, then open `/live/?stored=<collection>&live=<collection>`. `sample` asks for a position
+every so many seconds, `speed` for a replay so many times faster than the time of the trips, 60 by
+default. The page reads the member `watermark` of the events and the crs of the binary answers.

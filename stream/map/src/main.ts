@@ -15,8 +15,9 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { MapboxOverlay } from '@deck.gl/mapbox';
 import { ScatterplotLayer, PathLayer } from '@deck.gl/layers';
-import { initMeos, TGeomPoint, TPoint, TSequenceSet } from 'meos.js';
+import { initMeos, type TGeomPoint } from 'meos.js';
 import { positionAt } from 'meos.js/viewer';
+import { sequences, toTstz, trajectory, type Fix } from './sequences.ts';
 
 const statusEl = document.getElementById('status')!;
 const posEl = document.getElementById('pos')!;
@@ -61,47 +62,29 @@ function aggColor(v: number): [number, number, number] {
 	return stops[stops.length - 1][1];
 }
 
-const EPOCH_2000_MS = Date.UTC(2000, 0, 1);
-// MEOS.js counts a timestamp in microseconds from the start of 2000 UTC, as a bigint.
-const toTstz = (ms: number): bigint => BigInt(Math.round((ms - EPOCH_2000_MS) * 1000));
-
 // Accumulated trajectory vertices, keyed by their source timestamp so the looped
 // replay does not grow the path. Each vertex carries an ordered clock in ms and
 // the number of its sequence in the stream.
 const seen = new Set<string>();
-const verts: { ms: number; lon: number; lat: number; seq: number }[] = [];
+const verts: Fix[] = [];
 // the vertices of each sequence, in timestamp order: one trail each
 let paths: [number, number][][] = [];
 let traj: TGeomPoint | null = null;
 let startMs = 0;
 let endMs = 0;
 
-// Build the trajectory from the coordinates of the vertices in timestamp order
-// (tpointseq_make_coords), a new sequence wherever the number of the sequence
-// changes, so the feature is absent over a gap rather than drawn across it, as
-// the fleet page builds each ship.
+// Build the trajectory from the vertices, a new sequence wherever the number of the
+// sequence changes, so the feature is absent over a gap rather than drawn across it,
+// as the fleet page builds each ship.
 function rebuild(): void {
 	if (verts.length < 2) return;
-	verts.sort((a, b) => a.ms - b.ms);
-	const groups: (typeof verts)[] = [];
-	for (const v of verts) {
-		const last = groups[groups.length - 1];
-		if (last && last[0].seq === v.seq) last.push(v);
-		else groups.push([v]);
-	}
-	const seqs = groups.map(g => TPoint.makeCoords(g.map(v => v.lon), g.map(v => v.lat), [],
-		g.map(v => toTstz(v.ms)), 4326, false, true, true, 'linear', false));
-	let next: TGeomPoint;
-	if (seqs.length === 1) next = seqs[0] as TGeomPoint;
-	else {
-		next = TSequenceSet.make(seqs, true) as TGeomPoint;
-		for (const s of seqs) s.free();
-	}
+	const seqs = sequences(verts);
+	const next = trajectory(seqs);
 	traj?.free();
 	traj = next;
-	paths = groups.map(g => g.map(v => [v.lon, v.lat] as [number, number]));
-	startMs = verts[0].ms;
-	endMs = verts[verts.length - 1].ms;
+	paths = seqs.map(s => s.path);
+	startMs = seqs[0].ms[0];
+	endMs = seqs[seqs.length - 1].ms.at(-1)!;
 }
 
 async function main(): Promise<void> {
@@ -145,8 +128,8 @@ async function main(): Promise<void> {
 		// A parseable timestamp keeps the real spacing; otherwise space the
 		// vertices evenly so the animation still flows.
 		const parsed = Date.parse(data.datetime);
-		const ms = Number.isNaN(parsed) ? EPOCH_2000_MS + verts.length * 1000 : parsed;
-		verts.push({ ms, lon, lat, seq: data.sequence ?? 1 });
+		const ms = Number.isNaN(parsed) ? verts.length * 1000 : parsed;
+		verts.push({ ms, xy: [lon, lat], seq: data.sequence ?? 1 });
 		countEl.textContent = String(verts.length);
 		rebuild();
 		if (!centred) {
