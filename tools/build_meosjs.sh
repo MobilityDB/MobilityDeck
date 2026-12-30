@@ -8,7 +8,7 @@
 set -euo pipefail
 
 # The MEOS.js commit the pages are written for
-MEOSJS_COMMIT=94eb1ad1039823019a627ce0670ed3a7a220c450
+MEOSJS_COMMIT=4593ac0fe297716e9e76d35e53d8a76abfc015eb
 
 cd "$(dirname "$0")/.."
 target=vendor/meos.js

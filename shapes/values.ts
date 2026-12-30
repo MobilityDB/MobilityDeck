@@ -46,17 +46,16 @@ export function poseAngle(azimuth: TFloat): TFloat {
 
 /**
  * The values of a trip in longitude and latitude. Speed and direction are
- * constant between two instants, so each is taken as a linear value with a gap
- * where it changes: a point and a step value make one that turns or grows
- * between two instants. The outline has no value while the vehicle stands,
- * where it has no direction.
+ * constant between two instants, and MEOS keeps the steps of each in the value
+ * it makes with the moving point. The outline has no value while the vehicle
+ * stands, where it has no direction.
  */
 export function tripValues(trip: TGeomPoint): TripValues {
 	const planar = trip.transform(METERS);
 	const speed = known(planar.speed(true), 'speed') as TFloat;
 	const azimuth = known(planar.azimuth(), 'direction') as TFloat;
-	const reach = speed.setInterp('linear').tMul(REACH_SECONDS);
-	const pose = TPose.make(planar, poseAngle(azimuth).setInterp('linear'));
+	const reach = speed.tMul(REACH_SECONDS);
+	const pose = TPose.make(planar, poseAngle(azimuth));
 	return {
 		trip,
 		reach: known(TCBuffer.make(planar, reach), 'circle'),
