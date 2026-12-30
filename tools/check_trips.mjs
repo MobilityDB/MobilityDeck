@@ -3,13 +3,16 @@
 // TripsLayer data, which must keep each trip's instants, hold longitude and
 // latitude, and never go back in time. The first trip written as each type the
 // page reads gives the path of the trip, and a type it does not draw is refused.
+// The same trips, given in SRID 3857 as the documents a MobilityAPI collection
+// answers, read back as the paths of the file.
 //
 //   node tools/check_trips.mjs [path-of-a-trips.hexwkb]
 
 import { readFileSync } from 'node:fs';
 import { initMeos, TCBuffer, TFloat, TGeomPoint } from 'meos.js';
 import { tgeompointsToTrips } from 'meos.js/deckgl';
-import { pointFromHexWKB } from '../files/trips.ts';
+import { tgeompointsFromCollection } from 'meos.js/viewer';
+import { pointFromHexWKB, toLonLat } from '../files/trips.ts';
 
 const DATA = process.argv[2] ?? new URL('../files/data/trips.hexwkb', import.meta.url);
 
@@ -61,6 +64,39 @@ try {
 	if (!(err instanceof TypeError)) throw err;
 }
 
+// The documents a MobilityAPI collection answers for the same trips
+const docs = new Map();
+const PAGE = 100;
+for (let from = 0; from < points.length; from += PAGE) {
+	const features = points.slice(from, from + PAGE).map((_, i) => ({ id: from + i + 1 }));
+	const page = (after) => `/collections/c/items${after ? `?after=${after}` : ''}`;
+	const next = from + PAGE < points.length ? [{ rel: 'next', href: page(from + PAGE) }] : [];
+	docs.set(page(from), { features, links: next });
+}
+points.forEach((point, i) => {
+	const mf = JSON.parse(point.transform(3857).asMFJSON(0, 4, 15, null));
+	const members = (mf.sequences ?? [mf]).map((s, k) =>
+		({ ...mf, sequences: undefined, ...s, type: 'MovingPoint', id: k + 1 }));
+	docs.set(`/collections/c/items/${i + 1}/tgsequence`,
+		{ type: 'TemporalGeometrySequence', geometrySequence: members });
+});
+const stored = await tgeompointsFromCollection('', 'c', async (url) => {
+	if (!docs.has(url)) throw new Error(`no document for ${url}`);
+	return docs.get(url);
+});
+if (stored.some(p => p.SRID() !== 3857)) fail('a trip of the collection not in SRID 3857');
+const read = tgeompointsToTrips(stored.map(toLonLat), { timeUnit: 'seconds' }).trips;
+if (read.length !== trips.trips.length)
+	fail(`${read.length} paths from the collection, ${trips.trips.length} from the file`);
+read.slice(0, trips.trips.length).forEach((t, i) => {
+	const of = trips.trips[i];
+	if (t.path.length !== of.path.length || t.path.some(([x, y], k) =>
+		Math.abs(x - of.path[k][0]) > 1e-9 || Math.abs(y - of.path[k][1]) > 1e-9))
+		fail(`trip ${i}: read from the collection as another path`);
+	if (t.timestamps.some((s, k) => s !== of.timestamps[k]))
+		fail(`trip ${i}: read from the collection at other times`);
+});
+
 console.log(`${points.length} temporal points, ${trips.trips.length} paths, ` +
-	`${vertices} vertices, ${end} s; ${failures} failed`);
+	`${read.length} from the collection, ${vertices} vertices, ${end} s; ${failures} failed`);
 process.exit(failures ? 1 : 0);

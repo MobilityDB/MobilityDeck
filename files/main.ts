@@ -1,9 +1,10 @@
 /**
- * Trips from a file: every trip is a temporal point read by MEOS.js from its
- * hex WKB (files/data/trips.hexwkb, written by tools/prepare_trips.mjs) through
- * files/trips.ts, turned by meos.js/deckgl into the paths and timestamps of TripsLayer on one shared
- * clock, and drawn over MapLibre. The page keeps no temporal logic of its own:
- * it only moves the clock.
+ * The trips of a file (files/data/trips.hexwkb, written by tools/prepare_trips.mjs)
+ * or, with ?cid=<collection>, the moving features of a MobilityAPI collection.
+ * MEOS.js holds every trip as a temporal point, read through files/trips.ts or
+ * meos.js/viewer, meos.js/deckgl turns the trips into the paths and timestamps of
+ * TripsLayer on one shared clock, and MapLibre draws the map under them. The page
+ * keeps no temporal logic of its own: it only moves the clock.
  */
 
 import maplibregl from 'maplibre-gl';
@@ -12,7 +13,8 @@ import { MapboxOverlay } from '@deck.gl/mapbox';
 import { initMeos } from 'meos.js';
 import { tgeompointsToTrips, type TripCollection } from 'meos.js/deckgl';
 import { tripsLayer } from 'meos.js/deckgl/layer';
-import { pointFromHexWKB } from './trips';
+import { tgeompointsFromCollection } from 'meos.js/viewer';
+import { pointFromHexWKB, toLonLat } from './trips';
 
 const DATA_URL = new URL('./data/trips.hexwkb', import.meta.url).href;
 const MAP_STYLE = 'https://basemaps.cartocdn.com/gl/positron-nolabels-gl-style/style.json';
@@ -25,6 +27,11 @@ const playBtn = document.getElementById('play')!;
 const speedSlider = document.getElementById('speed') as HTMLInputElement;
 
 async function loadTrips(): Promise<TripCollection> {
+	const cid = new URLSearchParams(location.search).get('cid');
+	if (cid) {
+		const stored = await tgeompointsFromCollection('', cid);
+		return tgeompointsToTrips(stored.map(toLonLat), { timeUnit: 'seconds' });
+	}
 	const res = await fetch(DATA_URL);
 	if (!res.ok)
 		throw new Error(`${DATA_URL}: HTTP ${res.status}; run "npm run data" first`);

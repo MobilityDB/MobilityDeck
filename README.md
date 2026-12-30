@@ -5,7 +5,7 @@ Integration of MobilityDB with the data visualization framework Deck.gl
 
 This work was realized by Fabrício Ferreira da Silva in his [Master's Thesis](https://docs.mobilitydb.com/pub/MobilityDB-Kepler.pdf).
 
-## Trips from a file
+## Trips from a file or a collection
 
 `files/` draws the BerlinMOD trips MobilityDB ships for the MEOS examples
 (`meos/examples/data/berlinmod_trips.csv`) with deck.gl 9 over MapLibre. Every trip is a temporal
@@ -28,6 +28,12 @@ npm run dev     # then open /files/
 
 `npm run data` reads the trips of the MobilityDB commit it names; give it the path or URL of
 another `berlinmod_trips.csv` to draw that one.
+
+With `?cid=<collection>` the page draws the moving features of that collection of
+[MobilityAPI](https://github.com/MobilityDB/MobilityAPI) instead, in whatever coordinate system it
+states. The dev and preview servers proxy `/collections` to MobilityAPI at `http://localhost:8088`,
+or at `MFAPI_ORIGIN`. MobilityAPI serves the collections of MobilityDB and of the other engines it
+has a backend for.
 
 To draw values of your own, write them one per line to `files/data/trips.hexwkb` as
 `asHexEWKB` gives them, with their SRID. A `tgeompoint` and a `tgeogpoint` are drawn as they are, a

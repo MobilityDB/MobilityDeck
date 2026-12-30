@@ -8,6 +8,10 @@ import { TCBuffer, Temporal, TGeogPoint, TGeomPoint } from 'meos.js';
 
 const LONLAT = 4326;
 
+/** The point in longitude and latitude, itself when it is stated in them */
+export const toLonLat = (point: TGeomPoint): TGeomPoint =>
+	(point.SRID() === LONLAT ? point : point.transform(LONLAT));
+
 export function pointFromHexWKB(hex: string): TGeomPoint | TGeogPoint {
 	const value = Temporal.fromHexWKB(hex);
 	if (value instanceof TGeogPoint)
@@ -17,5 +21,5 @@ export function pointFromHexWKB(hex: string): TGeomPoint | TGeogPoint {
 	if (!(point instanceof TGeomPoint))
 		throw new TypeError(`a ${value.constructor.name} is not drawn; ` +
 			'write a tnpoint as the tgeompoint its database converts it to');
-	return point.SRID() === LONLAT ? point : point.transform(LONLAT);
+	return toLonLat(point);
 }
